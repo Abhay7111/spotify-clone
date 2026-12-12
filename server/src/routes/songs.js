@@ -1,0 +1,205 @@
+import { Router } from 'express';
+import multer from 'multer';
+import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import ImageKit from '@imagekit/nodejs';
+import Song from '../models/Song.js';
+import User from '../models/User.js';
+import { authenticate, optionallyAuthenticate, requireRole } from '../middleware/auth.js';
+
+const router = Router();
+const uploadDirectory = path.join(os.tmpdir(), 'sportify-incoming');
+const storage = multer.diskStorage({
+  destination: async (_req, _file, callback) => {
+    try { await fs.mkdir(uploadDirectory, { recursive: true }); callback(null, uploadDirectory); }
+    catch (error) { callback(error, uploadDirectory); }
+  },
+  filename: (_req, file, callback) => callback(null, `${crypto.randomUUID()}${path.extname(file.originalname).toLowerCase()}`),
+});
+const mediaUpload = multer({
+  storage,
+  limits: { fileSize: 100 * 1024 * 1024, files: 2 },
+  fileFilter: (_req, file, callback) => {
+    const accepted = file.fieldname === 'audio' ? file.mimetype.startsWith('audio/') : file.fieldname === 'poster' && file.mimetype.startsWith('image/');
+    callback(accepted ? null : Object.assign(new Error('Upload an audio file and an optional image poster.'), { status: 400 }), accepted);
+  },
+});
+const imagekit = process.env.IMAGEKIT_PRIVATE_KEY
+  ? new ImageKit({ privateKey: process.env.IMAGEKIT_PRIVATE_KEY })
+  : null;
+const requireImageKit = (_req, res, next) => {
+  if (!imagekit) return res.status(503).json({ error: 'ImageKit is required for song uploads. Configure IMAGEKIT_PRIVATE_KEY and restart the API.' });
+  next();
+};
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+router.get('/', optionallyAuthenticate, async (req, res, next) => {
+  try {
+    const q = String(req.query.q || '').trim().slice(0, 100);
+    const filter = { published: true };
+    if (q) filter.$or = [{ title: new RegExp(escapeRegex(q), 'i') }, { artistName: new RegExp(escapeRegex(q), 'i') }];
+    const blocked = req.user?.blockedArtists || [];
+    if (blocked.length) filter.artist = { $nin: blocked };
+    const songs = await Song.find(filter).sort({ createdAt: -1 }).limit(50).populate('artist', 'username artistName profileImage');
+    res.json({ songs });
+  } catch (error) { next(error); }
+});
+
+router.get('/:id', async (req, res, next) => {
+  try {
+    const song = await Song.findOne({ _id: req.params.id, published: true }).populate('artist', 'username artistName profileImage').populate('comments.author', 'username profileImage');
+    if (!song) return res.status(404).json({ error: 'Song not found.' });
+    res.json({ song });
+  } catch (error) { next(error); }
+});
+
+router.post('/:id/play', authenticate, async (req, res, next) => {
+  try {
+    const song = await Song.findOne({ _id: req.params.id, published: true });
+    if (!song) return res.status(404).json({ error: 'Song not found.' });
+    req.user.listeningHistory = [{ song: song._id, playedAt: new Date() }, ...req.user.listeningHistory.filter((item) => !item.song.equals(song._id))].slice(0, 100);
+    await req.user.save();
+    res.json({ recorded: true });
+  } catch (error) { next(error); }
+});
+
+router.post('/', authenticate, requireRole('artist', 'admin'), requireImageKit, mediaUpload.fields([{ name: 'audio', maxCount: 1 }, { name: 'poster', maxCount: 1 }]), async (req, res, next) => {
+  const temporaryFiles = Object.values(req.files || {}).flat();
+  const uploadedFileIds = [];
+  let song;
+  let requestError;
+  try {
+    const audio = req.files?.audio?.[0];
+    if (!audio) throw Object.assign(new Error('An audio file is required.'), { status: 400 });
+    const { title, artistName } = req.body;
+    if (!title?.trim() || !artistName?.trim()) throw Object.assign(new Error('Track title and artist name are required.'), { status: 400 });
+    const duration = req.body.duration === undefined || req.body.duration === '' ? 0 : Number(req.body.duration);
+    if (!Number.isFinite(duration) || duration < 0) throw Object.assign(new Error('Track duration must be a non-negative number of seconds.'), { status: 400 });
+
+    const uploadedAudio = await imagekit.files.upload({
+      file: createReadStream(audio.path),
+      fileName: audio.filename,
+      folder: '/sportify/audio',
+    });
+    if (uploadedAudio.fileId) uploadedFileIds.push(uploadedAudio.fileId);
+
+    const poster = req.files?.poster?.[0];
+    let posterUrl = '';
+    if (poster) {
+      const uploadedPoster = await imagekit.files.upload({
+        file: createReadStream(poster.path),
+        fileName: poster.filename,
+        folder: '/sportify/posters',
+      });
+      if (uploadedPoster.fileId) uploadedFileIds.push(uploadedPoster.fileId);
+      posterUrl = uploadedPoster.url;
+    }
+
+    song = await Song.create({
+      title: title.trim(),
+      artistName: artistName.trim(),
+      artist: req.user._id,
+      duration: Math.round(duration),
+      audioUrl: uploadedAudio.url,
+      posterUrl,
+      published: true,
+      createdByAdmin: req.user.role === 'admin',
+    });
+  } catch (error) {
+    requestError = error;
+    try {
+      await Promise.all(uploadedFileIds.map((fileId) => imagekit.files.delete(fileId)));
+    } catch (cleanupError) {
+      console.error('Unable to remove ImageKit files after a failed song upload:', cleanupError.message);
+    }
+  }
+
+  try {
+    await Promise.all(temporaryFiles.map((file) => fs.unlink(file.path).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+    })));
+  } catch (cleanupError) {
+    console.error('Unable to remove temporary upload files:', cleanupError.message);
+    if (!requestError && !song) requestError = cleanupError;
+  }
+
+  if (requestError) return next(requestError);
+  res.status(201).json({ song });
+});
+
+router.patch('/:id', authenticate, async (req, res, next) => {
+  try {
+    const song = await Song.findById(req.params.id);
+    if (!song) return res.status(404).json({ error: 'Song not found.' });
+    if (req.user.role !== 'admin' && !song.artist.equals(req.user._id)) return res.status(403).json({ error: 'You can only edit your own songs.' });
+    for (const field of ['title', 'artistName', 'posterUrl', 'published']) if (req.body[field] !== undefined) song[field] = req.body[field];
+    await song.save();
+    res.json({ song });
+  } catch (error) { next(error); }
+});
+
+router.delete('/:id', authenticate, async (req, res, next) => {
+  try {
+    const song = await Song.findById(req.params.id);
+    if (!song) return res.status(404).json({ error: 'Song not found.' });
+    if (req.user.role !== 'admin' && !song.artist.equals(req.user._id)) return res.status(403).json({ error: 'You can only delete your own songs.' });
+    await song.deleteOne();
+    res.json({ message: 'Song removed.' });
+  } catch (error) { next(error); }
+});
+
+router.post('/:id/like', authenticate, async (req, res, next) => {
+  try {
+    const song = await Song.findById(req.params.id);
+    if (!song) return res.status(404).json({ error: 'Song not found.' });
+    const liked = song.likes.some((id) => id.equals(req.user._id));
+    if (liked) { song.likes.pull(req.user._id); req.user.likedSongs.pull(song._id); }
+    else { song.likes.addToSet(req.user._id); req.user.likedSongs.addToSet(song._id); }
+    await Promise.all([song.save(), req.user.save()]);
+    res.json({ liked: !liked, count: song.likes.length });
+  } catch (error) { next(error); }
+});
+
+router.post('/:id/save', authenticate, async (req, res, next) => {
+  try {
+    const song = await Song.findById(req.params.id);
+    if (!song) return res.status(404).json({ error: 'Song not found.' });
+    const saved = song.savedBy.some((id) => id.equals(req.user._id));
+    if (saved) song.savedBy.pull(req.user._id); else song.savedBy.addToSet(req.user._id);
+    await song.save();
+    res.json({ saved: !saved });
+  } catch (error) { next(error); }
+});
+
+router.post('/:id/comments', authenticate, async (req, res, next) => {
+  try {
+    const body = String(req.body.body || '').trim();
+    if (!body || body.length > 1000) return res.status(400).json({ error: 'Comment must be between 1 and 1000 characters.' });
+    const song = await Song.findById(req.params.id);
+    if (!song) return res.status(404).json({ error: 'Song not found.' });
+    song.comments.push({ author: req.user._id, body });
+    await song.save();
+    await song.populate('comments.author', 'username profileImage');
+    res.status(201).json({ comment: song.comments.at(-1) });
+  } catch (error) { next(error); }
+});
+
+router.get('/me/liked', authenticate, async (req, res, next) => {
+  try {
+    const songs = await Song.find({ _id: { $in: req.user.likedSongs } }).populate('artist', 'username artistName profileImage');
+    res.json({ songs });
+  } catch (error) { next(error); }
+});
+
+router.get('/me/posts', authenticate, requireRole('artist', 'admin'), async (req, res, next) => {
+  try {
+    const filter = req.user.role === 'admin' ? {} : { artist: req.user._id };
+    const songs = await Song.find(filter).sort({ createdAt: -1 });
+    res.json({ songs });
+  } catch (error) { next(error); }
+});
+
+export default router;
