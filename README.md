@@ -87,7 +87,7 @@ The client defaults to `http://localhost:4000/api`. Override this with `VITE_API
 | Variable | Purpose |
 | --- | --- |
 | `PORT` | API port (default `4000`) |
-| `CLIENT_URL` | Allowed client origin and password-reset link origin |
+| `CLIENT_URL` | Allowed client origin and password-reset link origin; set to the deployed client URL in production |
 | `MONGODB_URI` | MongoDB connection string |
 | `REDIS_URL` | Redis connection string; used for revoked JWTs |
 | `JWT_SECRET` | Secret used to sign access tokens; use a long random value |
