@@ -29,7 +29,7 @@ await connectRedis();
 
 const app = express();
 const httpServer = http.createServer(app);
-const clientOrigin = new URL(process.env.CLIENT_URL || 'http://localhost:5173').origin;
+const clientOrigin = new URL(process.env.CLIENT_URL || 'http://localhost:5173' || 'https://abhay7111-spotify.netlify.app').origin;
 const allowedClientOrigins = [clientOrigin];
 const configuredClientUrl = new URL(clientOrigin);
 if (configuredClientUrl.hostname === 'localhost' || configuredClientUrl.hostname === '127.0.0.1') {
