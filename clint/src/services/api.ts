@@ -1,4 +1,4 @@
-const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:4000/api').replace(/\/$/, '');
+const apiBase = (import.meta.env.VITE_API_URL || 'https://spotify-clone-pjuc.onrender.com/api').replace(/\/$/, '');
 export const apiOrigin = apiBase.replace(/\/api$/, '');
 
 export function getDeviceId() {
