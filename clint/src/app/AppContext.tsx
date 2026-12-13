@@ -22,7 +22,7 @@ export type Artist = {
   posts: number;
   bio: string;
 };
-export type Playlist = { id: string; name: string; songIds: string[] };
+export type Playlist = { id: string; name: string; songIds: string[]; isPublic?: boolean; ownerName?: string };
 
 type Theme = 'system' | 'light' | 'dark';
 type UserProfile = { id?: string; username: string; email: string; role: string; artistStatus?: 'none' | 'pending' | 'approved' | 'rejected'; artistName?: string; bio?: string; profileImage?: string };
@@ -35,11 +35,16 @@ type AppContextValue = {
   theme: Theme;
   setTheme: (theme: Theme) => void;
   currentTrack: Track | null;
+  currentQueue: Track[];
   isPlaying: boolean;
-  playTrack: (track: Track) => void;
+  playTrack: (track: Track, queue?: Track[]) => void;
   setPlayback: (playing: boolean) => void;
   togglePlayback: () => void;
   stopPlayback: () => void;
+  repeatEnabled: boolean;
+  setRepeatEnabled: (enabled: boolean) => void;
+  shuffleEnabled: boolean;
+  setShuffleEnabled: (enabled: boolean) => void;
   savedTrackIds: string[];
   toggleSaved: (id: string) => void;
   followedIds: string[];
@@ -53,8 +58,11 @@ type AppContextValue = {
   updateUpload: (trackId: string, title: string) => void;
   removeUpload: (trackId: string) => void;
   playlists: Playlist[];
-  addPlaylist: (name: string) => Promise<void>;
+  publicPlaylists: Playlist[];
+  addPlaylist: (name: string, isPublic?: boolean) => Promise<void>;
   addTrackToPlaylist: (playlistId: string, trackId: string) => Promise<void>;
+  removeTrackFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;
+  updatePlaylistName: (playlistId: string, name: string) => Promise<void>;
   serverTracks: Track[];
   serverArtists: Artist[];
   catalogLoading: boolean;
@@ -74,6 +82,7 @@ const stored = <T,>(key: string, fallback: T): T => {
 };
 export type ApiSong = { _id: string; title: string; artistName: string; audioUrl: string; posterUrl: string; duration: number; createdByAdmin?: boolean; artist: { _id: string } | string };
 export type ApiArtist = { _id: string; username: string; artistName?: string; profileImage?: string; followers?: string[]; followerCount?: number; postCount: number; bio?: string };
+export type ApiPlaylist = { _id: string; name: string; isPublic: boolean; songs: ApiSong[]; owner?: { username: string; artistName?: string } | string };
 export const toTrack = (song: ApiSong): Track => ({
   id: song._id,
   title: song.title,
@@ -102,13 +111,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const track = stored<Track | null>('sportify-track', null);
     return track && isDatabaseId(track.id) ? track : null;
   });
+  const [currentQueue, setCurrentQueue] = useState<Track[]>([]);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [repeatEnabled, setRepeatEnabled] = useState(false);
+  const [shuffleEnabled, setShuffleEnabled] = useState(false);
   const [savedTrackIds, setSavedTrackIds] = useState<string[]>(() => stored<string[]>('sportify-saved', []).filter(isDatabaseId));
   const [followedIds, setFollowedIds] = useState<string[]>(() => stored<string[]>('sportify-following', []).filter(isDatabaseId));
   const [history, setHistory] = useState<Track[]>(() => stored<Track[]>('sportify-history', []).filter((track) => track && isDatabaseId(track.id)));
   const [notificationCount, setNotificationCount] = useState(0);
   const [uploadedTracks, setUploadedTracks] = useState<Track[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>(() => stored<Playlist[]>('sportify-playlists', []).map((playlist) => ({ ...playlist, songIds: playlist.songIds.filter(isDatabaseId) })));
+  const [publicPlaylists, setPublicPlaylists] = useState<Playlist[]>([]);
   const [serverTracks, setServerTracks] = useState<Track[]>([]);
   const [serverArtists, setServerArtists] = useState<Artist[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -159,12 +172,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
     apiRequest<{ songs: { _id: string }[] }>('/songs/me/liked', {}, token)
       .then(({ songs }) => setSavedTrackIds(songs.map((song) => song._id)))
       .catch((error: unknown) => console.error('Unable to load liked songs:', error));
-    apiRequest<{ playlists: { _id: string; name: string; songs: { _id: string }[] }[] }>('/playlists', {}, token)
-      .then(({ playlists: savedPlaylists }) => setPlaylists(savedPlaylists.map((playlist) => ({ id: playlist._id, name: playlist.name, songIds: playlist.songs.map((song) => song._id) }))))
+    apiRequest<{ playlists: ApiPlaylist[] }>('/playlists', {}, token)
+      .then(({ playlists: savedPlaylists }) => setPlaylists(savedPlaylists.map((playlist) => ({ id: playlist._id, name: playlist.name, songIds: playlist.songs.map((song) => song._id), isPublic: playlist.isPublic }))))
       .catch((error: unknown) => console.error('Unable to load playlists:', error));
     apiRequest<{ history: { song: ApiSong; playedAt: string }[] }>('/users/history', {}, token)
       .then(({ history: savedHistory }) => setHistory(savedHistory.map((entry) => toTrack(entry.song))))
       .catch((error: unknown) => console.error('Unable to load listening history:', error));
+  }, [token]);
+  useEffect(() => {
+    let active = true;
+    apiRequest<{ playlists: ApiPlaylist[] }>('/playlists/public', {}, token)
+      .then(({ playlists: visiblePlaylists }) => {
+        if (active) setPublicPlaylists(visiblePlaylists.map((playlist) => ({
+          id: playlist._id,
+          name: playlist.name,
+          songIds: playlist.songs.map((song) => song._id),
+          isPublic: playlist.isPublic,
+          ownerName: typeof playlist.owner === 'string' ? undefined : playlist.owner?.artistName || playlist.owner?.username,
+        })));
+      })
+      .catch((error: unknown) => {
+        if (active) console.error('Unable to load public playlists:', error);
+      });
+    return () => { active = false; };
   }, [token]);
 
   const value = useMemo<AppContextValue>(() => ({
@@ -183,6 +213,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setUser(null);
       setToken(null);
       setCurrentTrack(null);
+      setCurrentQueue([]);
       setIsPlaying(false);
       setSavedTrackIds([]);
       setFollowedIds([]);
@@ -194,10 +225,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     theme,
     setTheme,
     currentTrack,
+    currentQueue,
     isPlaying,
+    repeatEnabled,
+    setRepeatEnabled,
+    shuffleEnabled,
+    setShuffleEnabled,
     setPlayback: setIsPlaying,
-    playTrack: (track) => {
+    playTrack: (track, queue = []) => {
       setCurrentTrack(track);
+      setCurrentQueue(queue);
       setIsPlaying(true);
       setHistory((previous) => [track, ...previous.filter((item) => item.id !== track.id)].slice(0, 20));
       if (token && /^[a-f\d]{24}$/i.test(track.id)) {
@@ -206,7 +243,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     },
     togglePlayback: () => setIsPlaying((playing) => !playing),
-    stopPlayback: () => { setCurrentTrack(null); setIsPlaying(false); },
+    stopPlayback: () => { setCurrentTrack(null); setCurrentQueue([]); setIsPlaying(false); },
     savedTrackIds,
     toggleSaved: (id) => {
       if (token && /^[a-f\d]{24}$/i.test(id)) {
@@ -245,16 +282,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setServerTracks((previous) => previous.filter((track) => track.id !== trackId));
     },
     playlists,
+    publicPlaylists,
     serverTracks,
     serverArtists,
     catalogLoading,
     catalogError,
-    addPlaylist: async (name) => {
+    addPlaylist: async (name, isPublic = false) => {
       if (token) {
-        const result = await apiRequest<{ playlist: { _id: string; name: string } }>('/playlists', { method: 'POST', body: JSON.stringify({ name }) }, token);
-        setPlaylists((previous) => [{ id: result.playlist._id, name: result.playlist.name, songIds: [] }, ...previous]);
+        const result = await apiRequest<{ playlist: { _id: string; name: string; isPublic: boolean } }>('/playlists', { method: 'POST', body: JSON.stringify({ name, isPublic }) }, token);
+        const created = { id: result.playlist._id, name: result.playlist.name, songIds: [], isPublic: result.playlist.isPublic, ownerName: user?.artistName || user?.username };
+        setPlaylists((previous) => [created, ...previous]);
+        if (created.isPublic) setPublicPlaylists((previous) => [created, ...previous.filter((playlist) => playlist.id !== created.id)]);
       } else {
-        setPlaylists((previous) => [{ id: `playlist-${Date.now()}`, name, songIds: [] }, ...previous]);
+        setPlaylists((previous) => [{ id: `playlist-${Date.now()}`, name, songIds: [], isPublic: false }, ...previous]);
       }
     },
     addTrackToPlaylist: async (playlistId, trackId) => {
@@ -262,8 +302,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await apiRequest(`/playlists/${playlistId}/songs`, { method: 'POST', body: JSON.stringify({ songId: trackId }) }, token);
       }
       setPlaylists((previous) => previous.map((playlist) => playlist.id === playlistId && !playlist.songIds.includes(trackId) ? { ...playlist, songIds: [...playlist.songIds, trackId] } : playlist));
+      setPublicPlaylists((previous) => previous.map((playlist) => playlist.id === playlistId && !playlist.songIds.includes(trackId) ? { ...playlist, songIds: [...playlist.songIds, trackId] } : playlist));
     },
-  }), [user, token, theme, currentTrack, isPlaying, savedTrackIds, followedIds, history, notificationCount, uploadedTracks, playlists, serverTracks, serverArtists, catalogLoading, catalogError]);
+    removeTrackFromPlaylist: async (playlistId, trackId) => {
+      if (token && /^[a-f\d]{24}$/i.test(playlistId) && /^[a-f\d]{24}$/i.test(trackId)) {
+        await apiRequest(`/playlists/${playlistId}/songs/${trackId}`, { method: 'DELETE' }, token);
+      }
+      setPlaylists((previous) => previous.map((playlist) => playlist.id === playlistId ? { ...playlist, songIds: playlist.songIds.filter((id) => id !== trackId) } : playlist));
+      setPublicPlaylists((previous) => previous.map((playlist) => playlist.id === playlistId ? { ...playlist, songIds: playlist.songIds.filter((id) => id !== trackId) } : playlist));
+    },
+    updatePlaylistName: async (playlistId, name) => {
+      if (token && /^[a-f\d]{24}$/i.test(playlistId)) {
+        await apiRequest(`/playlists/${playlistId}`, { method: 'PATCH', body: JSON.stringify({ name }) }, token);
+      }
+      setPlaylists((previous) => previous.map((playlist) => playlist.id === playlistId ? { ...playlist, name } : playlist));
+      setPublicPlaylists((previous) => previous.map((playlist) => playlist.id === playlistId ? { ...playlist, name } : playlist));
+    },
+  }), [user, token, theme, currentTrack, currentQueue, isPlaying, repeatEnabled, shuffleEnabled, savedTrackIds, followedIds, history, notificationCount, uploadedTracks, playlists, publicPlaylists, serverTracks, serverArtists, catalogLoading, catalogError]);
 
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

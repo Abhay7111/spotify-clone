@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useApp } from '../../app/AppContext';
 import { apiRequest } from '../../services/api';
 
-type NotificationItem = { id: string; icon: string; title: string; detail: string; time: string; unread: boolean; tone: string };
+type NotificationItem = { id: string; icon: string; title: string; detail: string; time: string; unread: boolean; tone: string; targetType?: 'song' | 'playlist'; targetId?: string };
 
 export function NotificationsPage() {
   const { token, setNotificationCount } = useApp();
@@ -15,7 +15,7 @@ export function NotificationsPage() {
     setError('');
     if (!token) return;
     let active = true;
-    apiRequest<{ notifications: { _id: string; title: string; body: string; createdAt: string; read: boolean }[] }>('/users/notifications', {}, token)
+    apiRequest<{ notifications: { _id: string; title: string; body: string; createdAt: string; read: boolean; targetType?: 'song' | 'playlist'; targetId?: string }[] }>('/users/notifications', {}, token)
       .then(({ notifications }) => {
         if (active) setItems(notifications.map((item) => ({
           id: item._id,
@@ -25,6 +25,8 @@ export function NotificationsPage() {
           time: new Date(item.createdAt).toLocaleString(),
           unread: !item.read,
           tone: 'sage',
+          targetType: item.targetType,
+          targetId: item.targetId,
         })));
       })
       .catch((requestError: unknown) => {
@@ -55,7 +57,13 @@ export function NotificationsPage() {
       {error && <p className="form-error"><i className="ri-error-warning-line" /> {error}</p>}
       {token && <div className="notification-filters"><button className="active">All activity</button><button>Music</button><button>People</button><button>Comments</button></div>}
       <div className="notification-list">
-        {items.map((item) => <article className={`notification-item ${item.unread ? 'unread' : ''}`} key={item.id}><span className={`notification-icon ${item.tone}`}><i className={item.icon} /></span><div className="notification-copy"><strong>{item.title}</strong><p>{item.detail}</p><small>{item.time}</small></div>{item.unread && <span className="unread-indicator">NEW</span>}</article>)}
+        {items.map((item) => {
+          const content = <><span className={`notification-icon ${item.tone}`}><i className={item.icon} /></span><div className="notification-copy"><strong>{item.title}</strong><p>{item.detail}</p><small>{item.time}</small></div>{item.unread && <span className="unread-indicator">NEW</span>}{item.targetType && <i className="ri-arrow-right-line notification-open-icon" aria-hidden="true" />}</>;
+          const className = `notification-item ${item.unread ? 'unread' : ''} ${item.targetType ? 'has-target' : ''}`;
+          if (item.targetType === 'song' && item.targetId) return <Link className={className} key={item.id} to={`/?song=${encodeURIComponent(item.targetId)}`}>{content}</Link>;
+          if (item.targetType === 'playlist' && item.targetId) return <Link className={className} key={item.id} to={`/playlists/${encodeURIComponent(item.targetId)}`}>{content}</Link>;
+          return <article className={className} key={item.id}>{content}</article>;
+        })}
       </div>
       <div className="notification-end">
         <i className="ri-sparkling-line" /><p>{summary}</p>

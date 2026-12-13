@@ -6,6 +6,8 @@ import { AppShell } from '../components/AppShell';
 import { HomePage } from '../features/home/HomePage';
 import { SearchPage } from '../features/search/SearchPage';
 import { LibraryPage } from '../features/library/LibraryPage';
+import { PlaylistPage } from '../features/library/PlaylistPage';
+import { AboutPage } from '../features/home/AboutPage';
 import { ArtistPage } from '../features/artist/ArtistPage';
 import { UploadPage } from '../features/upload/UploadPage';
 import { SettingsPage } from '../features/settings/SettingsPage';
@@ -33,7 +35,7 @@ function emitJamRequest<T extends { error?: string }>(socket: Socket, event: str
 }
 
 export function App() {
-  const { currentTrack, isPlaying, setPlayback, stopPlayback, playTrack, toggleSaved, serverTracks, token } = useApp();
+  const { currentTrack, currentQueue, isPlaying, setPlayback, stopPlayback, playTrack, toggleSaved, serverTracks, token, repeatEnabled, setRepeatEnabled, shuffleEnabled, setShuffleEnabled } = useApp();
   const [searchParams] = useSearchParams();
   const sharedSongId = searchParams.get('song');
   const jamRoomId = searchParams.get('jam');
@@ -44,7 +46,6 @@ export function App() {
     const parsedVolume = savedVolume === null ? 0.68 : Number(savedVolume);
     return Number.isFinite(parsedVolume) ? Math.max(0, Math.min(1, parsedVolume)) : 0.68;
   });
-  const [repeatEnabled, setRepeatEnabled] = useState(false);
   const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
   const [sleepMinutes, setSleepMinutes] = useState<number | null>(null);
   const [sleepAtTrackEnd, setSleepAtTrackEnd] = useState(false);
@@ -62,6 +63,7 @@ export function App() {
   const sharedSongLoadedRef = useRef<string | null>(null);
   const lastJamSyncRef = useRef(0);
   const playerMessageTimeoutRef = useRef<number | null>(null);
+  const floatingClickTimeoutRef = useRef<number | null>(null);
   const [showPlayer, setShowPlayer] = useState(true);
   const [listeningSession, setListeningSession] = useState<JamSession | null>(null);
   const [playerMessage, setPlayerMessage] = useState('');
@@ -293,6 +295,10 @@ export function App() {
   };
 
   const closePlayer = () => {
+    if (floatingClickTimeoutRef.current !== null) {
+      window.clearTimeout(floatingClickTimeoutRef.current);
+      floatingClickTimeoutRef.current = null;
+    }
     cancelSleepTimer();
     jamSocketRef.current?.disconnect();
     jamSocketRef.current = null;
@@ -382,7 +388,7 @@ export function App() {
         const session: JamSession = { roomId: jamRoomId, songId: state.songId, role, memberCount: state.memberCount };
         jamSessionRef.current = session;
         setListeningSession(session);
-        applyJamStateRef.current(state, true);
+        applyJamStateRef.current({ ...state, position: state.position + (role === 'guest' ? 0.2 : 0) }, true);
       })
       .catch((error: unknown) => {
         if (active) showPlayerMessage(error instanceof Error ? error.message : 'Could not join this listening party.');
@@ -422,6 +428,7 @@ export function App() {
   useEffect(() => () => {
     if (sleepTimeoutRef.current !== null) window.clearTimeout(sleepTimeoutRef.current);
     if (playerMessageTimeoutRef.current !== null) window.clearTimeout(playerMessageTimeoutRef.current);
+    if (floatingClickTimeoutRef.current !== null) window.clearTimeout(floatingClickTimeoutRef.current);
     jamSocketRef.current?.disconnect();
   }, []);
 
@@ -461,6 +468,8 @@ export function App() {
         <Route path="/" element={<HomePage />} />
         <Route path="/search" element={<SearchPage />} />
         <Route path="/library" element={<LibraryPage />} />
+        <Route path="/playlists/:playlistId" element={<PlaylistPage />} />
+        <Route path="/about" element={<AboutPage />} />
         <Route path="/artist/:artistId" element={<ArtistPage />} />
         <Route path="/upload" element={<UploadPage />} />
         <Route path="/settings" element={<SettingsPage />} />
@@ -506,9 +515,13 @@ export function App() {
             setPlayback(false);
             return;
           }
-          const index = serverTracks.findIndex((track) => track.id === currentTrack.id);
-          const nextTrack = serverTracks.length ? serverTracks[(index + 1 + serverTracks.length) % serverTracks.length] : null;
-          if (nextTrack) playTrack(nextTrack);
+          const queue = currentQueue.length ? currentQueue : serverTracks;
+          const index = queue.findIndex((track) => track.id === currentTrack.id);
+          const shuffleCandidates = shuffleEnabled ? queue.filter((track) => track.id !== currentTrack.id) : [];
+          const nextTrack = shuffleCandidates.length
+            ? shuffleCandidates[Math.floor(Math.random() * shuffleCandidates.length)]
+            : queue.length ? queue[(index + 1 + queue.length) % queue.length] : null;
+          if (nextTrack) playTrack(nextTrack, currentQueue);
           else stopPlayback();
         }}
       />}
@@ -523,7 +536,8 @@ export function App() {
           </div>
           <div className="player-center" title="Keyboard shortcuts: Space to play or pause; left/right arrows to seek 5 seconds">
             <div className="player-actions">
-              <button className={`icon-button repeat-button ${repeatEnabled ? 'is-active' : ''}`} aria-label={repeatEnabled ? 'Turn repeat off' : 'Repeat song'} aria-pressed={repeatEnabled} disabled={listeningSession?.role === 'guest'} onClick={() => setRepeatEnabled((enabled) => !enabled)}><i className="ri-repeat-line" /></button>
+              <button className={`icon-button shuffle-button ${shuffleEnabled ? 'is-active' : ''}`} aria-label={shuffleEnabled ? 'Turn shuffle off' : 'Turn shuffle on'} aria-pressed={shuffleEnabled} disabled={listeningSession?.role === 'guest'} onClick={() => setShuffleEnabled(!shuffleEnabled)}><i className="ri-shuffle-line" /></button>
+              <button className={`icon-button repeat-button ${repeatEnabled ? 'is-active' : ''}`} aria-label={repeatEnabled ? 'Turn song loop off' : 'Loop current song'} aria-pressed={repeatEnabled} disabled={listeningSession?.role === 'guest'} onClick={() => setRepeatEnabled(!repeatEnabled)}><i className="ri-repeat-line" /></button>
               <button className="icon-button rewind-button" aria-label="Rewind 5 seconds" disabled={listeningSession?.role === 'guest'} onClick={() => seekBy(-5)}><i className="ri-replay-5-line" /></button>
               <button className="play-button player-play" aria-label={isPlaying ? 'Pause' : 'Play'} onClick={togglePlayerPlayback}><i className={isPlaying ? 'ri-pause-fill' : 'ri-play-fill'} /></button>
               <button className="icon-button forward-button" aria-label="Forward 5 seconds" disabled={listeningSession?.role === 'guest'} onClick={() => seekBy(5)}><i className="ri-forward-5-line" /></button>
@@ -550,10 +564,20 @@ export function App() {
       )}
       {currentTrack && !showPlayer && (
         <div className="floating-player" aria-label="Floating music controls">
-          <img src={currentTrack.cover} alt="" />
-          <button aria-label="Expand music player" onClick={() => setShowPlayer(true)}><i className="ri-expand-diagonal-line" /></button>
-          <button aria-label={isPlaying ? 'Pause' : 'Play'} onClick={togglePlayerPlayback}><i className={isPlaying ? 'ri-pause-fill' : 'ri-play-fill'} /></button>
-          <button aria-label="Close music player" onClick={closePlayer}><i className="ri-close-line" /></button>
+          <button className="floating-poster-button" aria-label="Open player. Double-click to toggle playback." title={`${currentTrack.title} · click to open, double-click to toggle playback`} onClick={() => {
+            if (floatingClickTimeoutRef.current !== null) {
+              window.clearTimeout(floatingClickTimeoutRef.current);
+              floatingClickTimeoutRef.current = null;
+              togglePlayerPlayback();
+              return;
+            }
+            floatingClickTimeoutRef.current = window.setTimeout(() => {
+              floatingClickTimeoutRef.current = null;
+              setShowPlayer(true);
+            }, 500);
+          }}>
+            {currentTrack.cover ? <img src={currentTrack.cover} alt="" /> : <span className="floating-poster-placeholder"><i className="ri-music-2-line" /></span>}
+          </button>
         </div>
       )}
       {playerMessage && <div className="player-message" role="status"><i className="ri-information-line" /><span>{playerMessage}</span><button aria-label="Dismiss message" onClick={() => showPlayerMessage('')}><i className="ri-close-line" /></button></div>}
