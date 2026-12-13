@@ -14,6 +14,7 @@ import songRoutes from './routes/songs.js';
 import adminRoutes from './routes/admin.js';
 import chatRoutes from './routes/chat.js';
 import playlistRoutes from './routes/playlists.js';
+import moodRoutes from './routes/moods.js';
 import Message from './models/Message.js';
 import Song from './models/Song.js';
 import User from './models/User.js';
@@ -62,6 +63,7 @@ app.use('/api/songs', songRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/playlists', playlistRoutes);
+app.use('/api/moods', moodRoutes);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not found.' }));
 
 io.use(async (socket, next) => {

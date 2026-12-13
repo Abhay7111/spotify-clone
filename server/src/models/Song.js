@@ -7,6 +7,7 @@ const commentSchema = new mongoose.Schema({
 
 const songSchema = new mongoose.Schema({
   title: { type: String, required: true, trim: true, maxlength: 120 },
+  titleKey: { type: String, select: false },
   artistName: { type: String, required: true, trim: true, maxlength: 80 },
   artist: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   audioUrl: { type: String, required: true },
@@ -19,5 +20,13 @@ const songSchema = new mongoose.Schema({
   createdByAdmin: { type: Boolean, default: false },
 }, { timestamps: true });
 
+songSchema.pre('validate', function () {
+  if ((this.isNew || this.isModified('title')) && typeof this.title === 'string') this.titleKey = this.title.trim().toLowerCase();
+});
+songSchema.set('toJSON', { transform: (_document, value) => {
+  delete value.titleKey;
+  return value;
+} });
 songSchema.index({ title: 'text', artistName: 'text' });
+songSchema.index({ titleKey: 1 }, { unique: true, partialFilterExpression: { titleKey: { $type: 'string' } }, name: 'unique_song_title_key' });
 export default mongoose.model('Song', songSchema);

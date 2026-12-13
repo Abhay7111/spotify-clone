@@ -35,6 +35,11 @@ const requireImageKit = (_req, res, next) => {
   next();
 };
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const duplicateTitle = (title, excludedId) => Song.exists({
+  title: new RegExp(`^${escapeRegex(title.trim())}$`, 'i'),
+  ...(excludedId ? { _id: { $ne: excludedId } } : {}),
+});
+const duplicateTitleError = () => Object.assign(new Error('A song with this title already exists.'), { status: 409 });
 
 router.get('/', optionallyAuthenticate, async (req, res, next) => {
   try {
@@ -76,6 +81,7 @@ router.post('/', authenticate, requireRole('artist', 'admin'), requireImageKit, 
     if (!audio) throw Object.assign(new Error('An audio file is required.'), { status: 400 });
     const { title, artistName } = req.body;
     if (!title?.trim() || !artistName?.trim()) throw Object.assign(new Error('Track title and artist name are required.'), { status: 400 });
+    if (await duplicateTitle(title)) throw duplicateTitleError();
     const duration = req.body.duration === undefined || req.body.duration === '' ? 0 : Number(req.body.duration);
     if (!Number.isFinite(duration) || duration < 0) throw Object.assign(new Error('Track duration must be a non-negative number of seconds.'), { status: 400 });
 
@@ -109,7 +115,7 @@ router.post('/', authenticate, requireRole('artist', 'admin'), requireImageKit, 
       createdByAdmin: req.user.role === 'admin',
     });
   } catch (error) {
-    requestError = error;
+    requestError = error.code === 11000 && error.keyPattern?.titleKey ? duplicateTitleError() : error;
     try {
       await Promise.all(uploadedFileIds.map((fileId) => imagekit.files.delete(fileId)));
     } catch (cleanupError) {
@@ -135,10 +141,19 @@ router.patch('/:id', authenticate, async (req, res, next) => {
     const song = await Song.findById(req.params.id);
     if (!song) return res.status(404).json({ error: 'Song not found.' });
     if (req.user.role !== 'admin' && !song.artist.equals(req.user._id)) return res.status(403).json({ error: 'You can only edit your own songs.' });
-    for (const field of ['title', 'artistName', 'posterUrl', 'published']) if (req.body[field] !== undefined) song[field] = req.body[field];
+    if (req.body.title !== undefined) {
+      const title = String(req.body.title).trim();
+      if (!title || title.length > 120) return res.status(400).json({ error: 'Song title must be between 1 and 120 characters.' });
+      if (title.toLowerCase() !== song.title.toLowerCase() && await duplicateTitle(title, song._id)) return res.status(409).json({ error: 'A song with this title already exists.' });
+      song.title = title;
+    }
+    for (const field of ['artistName', 'posterUrl', 'published']) if (req.body[field] !== undefined) song[field] = req.body[field];
     await song.save();
     res.json({ song });
-  } catch (error) { next(error); }
+  } catch (error) {
+    if (error.code === 11000 && error.keyPattern?.titleKey) return res.status(409).json({ error: 'A song with this title already exists.' });
+    next(error);
+  }
 });
 
 router.delete('/:id', authenticate, async (req, res, next) => {

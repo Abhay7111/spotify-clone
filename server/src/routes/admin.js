@@ -1,11 +1,26 @@
 import { Router } from 'express';
+import { randomUUID } from 'node:crypto';
 import Song from '../models/Song.js';
 import User from '../models/User.js';
 import Notification from '../models/Notification.js';
+import Playlist from '../models/Playlist.js';
+import Mood from '../models/Mood.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
+import { listMoods } from '../services/moods.js';
 
 const router = Router();
 router.use(authenticate, requireRole('admin'));
+
+const moodInput = (body) => {
+  const name = String(body.name || '').trim();
+  const query = String(body.query || '').trim();
+  const color = String(body.color || '').trim();
+  const image = String(body.image || '').trim();
+  let imageUrl;
+  try { imageUrl = new URL(image); } catch { return null; }
+  if (!name || name.length > 80 || !query || query.length > 100 || !/^#[\da-f]{6}$/i.test(color) || imageUrl.protocol !== 'https:' || image.length > 500) return null;
+  return { name, query, color, image };
+};
 
 router.get('/overview', async (_req, res, next) => {
   try {
@@ -23,11 +38,52 @@ router.get('/songs', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.get('/moods', async (_req, res, next) => {
+  try {
+    res.json({ moods: await listMoods() });
+  } catch (error) { next(error); }
+});
+
+router.post('/moods', async (req, res, next) => {
+  try {
+    const values = moodInput(req.body);
+    if (!values) {
+      return res.status(400).json({ error: 'Provide a name, search term, six-digit color, and HTTPS image URL for the mood.' });
+    }
+    const position = await Mood.countDocuments();
+    const mood = await Mood.create({ key: `custom-${randomUUID()}`, ...values, position });
+    res.status(201).json({ mood });
+  } catch (error) { next(error); }
+});
+
+router.patch('/moods/:id', async (req, res, next) => {
+  try {
+    const values = moodInput(req.body);
+    if (!values) {
+      return res.status(400).json({ error: 'Provide a name, search term, six-digit color, and HTTPS image URL for the mood.' });
+    }
+    const mood = await Mood.findByIdAndUpdate(req.params.id, values, { new: true, runValidators: true });
+    if (!mood) return res.status(404).json({ error: 'Mood not found.' });
+    res.json({ mood });
+  } catch (error) { next(error); }
+});
+
+router.delete('/moods/:id', async (req, res, next) => {
+  try {
+    const mood = await Mood.findByIdAndDelete(req.params.id);
+    if (!mood) return res.status(404).json({ error: 'Mood not found.' });
+    res.json({ message: 'Mood removed.' });
+  } catch (error) { next(error); }
+});
+
 router.post('/notifications', async (req, res, next) => {
   try {
-    const { audience, recipientId, title, body } = req.body;
+    const { audience, recipientId, title, body, targetType, targetId } = req.body;
     const allowed = ['user', 'artist', 'all-users', 'all-artists'];
     if (!allowed.includes(audience) || !title?.trim() || !body?.trim()) return res.status(400).json({ error: 'Choose a valid audience and provide a title and message.' });
+    if ((targetType && !['song', 'playlist'].includes(targetType)) || (targetType && !/^[a-f\d]{24}$/i.test(String(targetId || ''))) || (!targetType && targetId)) return res.status(400).json({ error: 'Choose a valid song or playlist link.' });
+    if (targetType === 'song' && !await Song.exists({ _id: targetId, published: true })) return res.status(404).json({ error: 'The selected song could not be found.' });
+    if (targetType === 'playlist' && !await Playlist.exists({ _id: targetId, isPublic: true })) return res.status(404).json({ error: 'The selected public playlist could not be found.' });
     let recipient = null;
     if (audience === 'user' || audience === 'artist') {
       if (!recipientId) return res.status(400).json({ error: 'recipientId is required for a specific user or artist.' });
@@ -35,7 +91,7 @@ router.post('/notifications', async (req, res, next) => {
       if (!recipient && /^[a-f\d]{24}$/i.test(recipientId)) recipient = await User.findById(recipientId);
       if (!recipient || (audience === 'artist' && recipient.role !== 'artist')) return res.status(404).json({ error: 'The specified recipient was not found.' });
     }
-    const notification = await Notification.create({ audience, recipient: recipient?._id || null, title: title.trim(), body: body.trim(), sentBy: req.user._id });
+    const notification = await Notification.create({ audience, recipient: recipient?._id || null, title: title.trim(), body: body.trim(), targetType: targetType || undefined, targetId: targetId || undefined, sentBy: req.user._id });
     res.status(201).json({ notification });
   } catch (error) { next(error); }
 });
