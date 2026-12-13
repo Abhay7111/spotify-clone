@@ -689,7 +689,7 @@ h1, h2, h3, strong, button { font-family: var(--serif); }
 .notification-end a { color: var(--accent); font-size: 9px; }
 
 /* Persistent player */
-.player { position: fixed; z-index: 40; right: 0; bottom: 0; left: 0; display: grid; height: 79px; grid-template-columns: minmax(190px, 1fr) minmax(250px, 1.2fr) minmax(180px, 1fr); align-items: center; gap: 15px; padding: 9px 20px; background: var(--panel); border-top: 1px solid var(--line); }
+.player { position: fixed; z-index: 40; right: 0; bottom: 0; left: 0; display: grid; height: 85px; grid-template-columns: minmax(190px, 1fr) minmax(250px, 1.2fr) minmax(180px, 1fr); align-items: center; gap: 15px; padding: 9px 20px; background: var(--panel); border-top: 1px solid var(--line); }
 .player audio { display: none; }
 .player-track { display: flex; min-width: 0; align-items: center; gap: 10px; }
 .player-track > img { width: 48px; height: 48px; flex: 0 0 auto; object-fit: cover; border-radius: 3px; }
@@ -960,4 +960,50 @@ h1, h2, h3, strong, button { font-family: var(--serif); }
   .section-heading > a { max-width: 90px; }
   .player-track { gap: 7px; }
   .player-track > img { width: 37px; height: 37px; }
+}
+
+.icon-button > i, .play-button > i, .chat-compose button > i { display: block; line-height: 1; }
+.playlist-visibility-hint { margin: 7px 0 0; color: var(--quiet); font-size: 9px; }
+.playlist-owner-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.playlist-owner-actions .danger-action { color: #e09b8c; }
+.playlist-owner-actions .danger-action:hover { border-color: #e09b8c; }
+.chat-window { height: min(660px, calc(100vh - 255px)); min-height: 475px; border-radius: 12px; box-shadow: 0 18px 50px #0002; }
+.chat-list { overflow-y: auto; padding: 15px 9px; background: color-mix(in srgb, var(--panel-raised) 35%, var(--panel)); }
+.chat-list-heading { padding: 0 7px 12px; border-bottom: 1px solid var(--line); }
+.chat-list-heading strong { font-size: 13px; }
+.chat-contact { gap: 10px; margin-top: 5px; padding: 10px 8px; border-radius: 8px; transition: background .16s, color .16s; }
+.chat-contact strong { font-size: 11px; }
+.chat-contact small { font-size: 9px; }
+.conversation-head { min-height: 67px; padding: 12px 16px; background: color-mix(in srgb, var(--panel-raised) 28%, var(--panel)); }
+.conversation-head strong { font-size: 12px; }
+.conversation-head span { font-size: 9px; }
+.conversation-body { min-height: 0; overflow-y: auto; justify-content: flex-start; gap: 14px; padding: 22px; background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--accent) 4%, transparent), transparent 68%); scroll-behavior: smooth; }
+.message-row > div > p { padding: 10px 13px; border: 1px solid var(--line); border-radius: 15px 15px 15px 4px; font-size: 12px; overflow-wrap: anywhere; }
+.message-row small { padding: 0 4px; font-size: 8px; }
+.message-row.outgoing > div > p { border-color: transparent; border-radius: 15px 15px 4px 15px; }
+.chat-compose { min-height: 48px; gap: 9px; margin: 0 16px 16px; padding: 6px 7px 6px 14px; border-radius: 24px; box-shadow: 0 5px 16px #0002; transition: border-color .16s; }
+.chat-compose:focus-within { border-color: color-mix(in srgb, var(--accent) 65%, var(--line)); }
+.chat-compose input { font-size: 11px; }
+.player-track .like-button.is-active { color: var(--accent); }
+.player-track .like-button.is-active:hover { color: var(--accent); }
+.float-player-button { position: absolute; top: 3px; right: 10px; z-index: 1; }
+
+@media (max-width: 650px) {
+  .app-frame { padding-bottom: calc(172px + env(safe-area-inset-bottom)); }
+  .chat-window { height: min(600px, calc(100vh - 225px)); min-height: 420px; grid-template-columns: 68px minmax(0, 1fr); border-radius: 10px; }
+  .chat-list { padding: 10px 4px; }
+  .conversation-head { min-height: 59px; padding: 8px; }
+  .conversation-body { gap: 11px; padding: 14px 9px; }
+  .message-row { max-width: 96%; gap: 4px; }
+  .message-row > div > p { padding: 9px 11px; font-size: 11px; }
+  .chat-compose { min-height: 44px; margin: 0 8px 10px; padding-left: 10px; }
+  .chat-compose input { font-size: 10px; }
+  .player { height: 120px; grid-template-rows: 42px 57px; gap: 5px; padding: 6px 15px 10px; }
+  .player-track { padding-right: 35px; }
+  .player-track .like-button { display: inline-grid; }
+  .player-center { gap: 9px; }
+  .timeline { position: static; display: block; height: 14px; padding: 0 3px; }
+  .timeline > span { display: none; }
+  .timeline input { position: static; display: block; width: 100%; height: 14px; margin: 0; }
+  .player-message { bottom: calc(181px + env(safe-area-inset-bottom)); }
 }

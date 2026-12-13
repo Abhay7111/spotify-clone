@@ -27,7 +27,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <nav className="secondary-nav" aria-label="Your space">
           <Link className="nav-link" to="/library"><span className="nav-tile tile-liked"><i className="ri-heart-fill" /></span><span>Liked songs</span></Link>
           <Link className="nav-link" to="/library"><span className="nav-tile tile-history"><i className="ri-time-line" /></span><span>Recently played</span></Link>
-          <Link className="nav-link" to="/chat"><i className="ri-message-3-line" /><span>Messages</span></Link>
+          {user && <Link className="nav-link" to="/chat"><i className="ri-message-3-line" /><span>Messages</span></Link>}
           <Link className="nav-link" to="/upload"><i className="ri-upload-cloud-2-line" /><span>Upload music</span></Link>
         </nav>
         {playlists.length > 0 && <nav className="sidebar-playlists" aria-label="Your playlists">

@@ -63,6 +63,8 @@ type AppContextValue = {
   addTrackToPlaylist: (playlistId: string, trackId: string) => Promise<void>;
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;
   updatePlaylistName: (playlistId: string, name: string) => Promise<void>;
+  updatePlaylistVisibility: (playlistId: string, isPublic: boolean) => Promise<void>;
+  deletePlaylist: (playlistId: string) => Promise<void>;
   serverTracks: Track[];
   serverArtists: Artist[];
   catalogLoading: boolean;
@@ -317,6 +319,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       setPlaylists((previous) => previous.map((playlist) => playlist.id === playlistId ? { ...playlist, name } : playlist));
       setPublicPlaylists((previous) => previous.map((playlist) => playlist.id === playlistId ? { ...playlist, name } : playlist));
+    },
+    updatePlaylistVisibility: async (playlistId, isPublic) => {
+      const playlist = playlists.find((item) => item.id === playlistId);
+      if (!playlist) throw new Error('Playlist not found.');
+      if (/^[a-f\d]{24}$/i.test(playlistId)) {
+        if (!token) throw new Error('Sign in to update playlist visibility.');
+        await apiRequest(`/playlists/${playlistId}`, { method: 'PATCH', body: JSON.stringify({ name: playlist.name, isPublic }) }, token);
+      } else if (isPublic) {
+        throw new Error('Sign in to publish this playlist.');
+      }
+      const updated = { ...playlist, isPublic, ownerName: user?.artistName || user?.username };
+      setPlaylists((previous) => previous.map((item) => item.id === playlistId ? updated : item));
+      setPublicPlaylists((previous) => isPublic
+        ? [updated, ...previous.filter((item) => item.id !== playlistId)]
+        : previous.filter((item) => item.id !== playlistId));
+    },
+    deletePlaylist: async (playlistId) => {
+      if (/^[a-f\d]{24}$/i.test(playlistId)) {
+        if (!token) throw new Error('Sign in to delete this playlist.');
+        await apiRequest(`/playlists/${playlistId}`, { method: 'DELETE' }, token);
+      }
+      setPlaylists((previous) => previous.filter((playlist) => playlist.id !== playlistId));
+      setPublicPlaylists((previous) => previous.filter((playlist) => playlist.id !== playlistId));
     },
   }), [user, token, theme, currentTrack, currentQueue, isPlaying, repeatEnabled, shuffleEnabled, savedTrackIds, followedIds, history, notificationCount, uploadedTracks, playlists, publicPlaylists, serverTracks, serverArtists, catalogLoading, catalogError]);
 

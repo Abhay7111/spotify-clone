@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toTrack, useApp, type ApiPlaylist, type Track } from '../../app/AppContext';
 import { TrackCard } from '../../components/TrackCard';
 import { apiRequest } from '../../services/api';
@@ -8,13 +8,16 @@ type PlaylistDetails = { name: string; isPublic: boolean; owner?: { username: st
 
 export function PlaylistPage() {
   const { playlistId = '' } = useParams();
-  const { token, playlists, publicPlaylists, serverTracks, uploadedTracks, playTrack, repeatEnabled, setRepeatEnabled, shuffleEnabled, setShuffleEnabled, removeTrackFromPlaylist, updatePlaylistName } = useApp();
+  const navigate = useNavigate();
+  const { token, playlists, publicPlaylists, serverTracks, uploadedTracks, playTrack, repeatEnabled, setRepeatEnabled, shuffleEnabled, setShuffleEnabled, removeTrackFromPlaylist, updatePlaylistName, updatePlaylistVisibility, deletePlaylist } = useApp();
   const [details, setDetails] = useState<PlaylistDetails | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [editingTitle, setEditingTitle] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [savingTitle, setSavingTitle] = useState(false);
+  const [savingVisibility, setSavingVisibility] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const ownsPlaylist = playlists.some((playlist) => playlist.id === playlistId);
   const allTracks = [...new Map([...serverTracks, ...uploadedTracks].map((track) => [track.id, track])).values()];
 
@@ -101,6 +104,34 @@ export function PlaylistPage() {
     }
   };
 
+  const toggleVisibility = async () => {
+    if (!details) return;
+    const isPublic = !details.isPublic;
+    setSavingVisibility(true);
+    setError('');
+    try {
+      await updatePlaylistVisibility(playlistId, isPublic);
+      setDetails((previous) => previous ? { ...previous, isPublic } : previous);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Playlist visibility could not be updated.');
+    } finally {
+      setSavingVisibility(false);
+    }
+  };
+
+  const removePlaylist = async () => {
+    if (!details || !window.confirm(`Delete "${details.name}"? This cannot be undone.`)) return;
+    setDeleting(true);
+    setError('');
+    try {
+      await deletePlaylist(playlistId);
+      navigate('/library');
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Playlist could not be deleted.');
+      setDeleting(false);
+    }
+  };
+
   const toggleShuffle = () => {
     if (!details?.tracks.length) return;
     const enabled = !shuffleEnabled;
@@ -126,6 +157,10 @@ export function PlaylistPage() {
             <button className="play-button" aria-label="Play playlist" title="Play playlist" onClick={() => playTrack(details.tracks[0], details.tracks)}><i className="ri-play-fill" /></button>
             <button className={`small-outline-button ${shuffleEnabled ? 'is-active' : ''}`} aria-pressed={shuffleEnabled} onClick={toggleShuffle}><i className="ri-shuffle-line" /> Shuffle</button>
             <button className={`small-outline-button ${repeatEnabled ? 'is-active' : ''}`} aria-pressed={repeatEnabled} onClick={() => setRepeatEnabled(!repeatEnabled)}><i className="ri-repeat-line" /> Loop song</button>
+          </div>}
+          {ownsPlaylist && <div className="playlist-owner-actions">
+            {token && <button className="small-outline-button" type="button" disabled={savingVisibility || deleting} onClick={toggleVisibility}><i className={savingVisibility ? 'ri-loader-4-line upload-spinner' : details.isPublic ? 'ri-eye-off-line' : 'ri-earth-line'} />{savingVisibility ? 'Saving...' : details.isPublic ? 'Make private' : 'Publish playlist'}</button>}
+            <button className="small-outline-button danger-action" type="button" disabled={deleting || savingVisibility} onClick={removePlaylist}><i className={deleting ? 'ri-loader-4-line upload-spinner' : 'ri-delete-bin-line'} />{deleting ? 'Deleting...' : 'Delete playlist'}</button>
           </div>}
         </div>
       </section>

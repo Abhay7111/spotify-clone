@@ -35,7 +35,7 @@ function emitJamRequest<T extends { error?: string }>(socket: Socket, event: str
 }
 
 export function App() {
-  const { currentTrack, currentQueue, isPlaying, setPlayback, stopPlayback, playTrack, toggleSaved, serverTracks, token, repeatEnabled, setRepeatEnabled, shuffleEnabled, setShuffleEnabled } = useApp();
+  const { currentTrack, currentQueue, isPlaying, setPlayback, stopPlayback, playTrack, toggleSaved, savedTrackIds, serverTracks, token, repeatEnabled, setRepeatEnabled, shuffleEnabled, setShuffleEnabled } = useApp();
   const [searchParams] = useSearchParams();
   const sharedSongId = searchParams.get('song');
   const jamRoomId = searchParams.get('jam');
@@ -474,7 +474,7 @@ export function App() {
         <Route path="/upload" element={<UploadPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/admin" element={<AdminPage />} />
-        <Route path="/chat" element={<ChatPage />} />
+        <Route path="/chat" element={token ? <ChatPage /> : <Navigate to="/login" replace />} />
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/login" element={<AuthPage />} />
         <Route path="/signup" element={<AuthPage signup />} />
@@ -527,12 +527,13 @@ export function App() {
       />}
       {currentTrack && showPlayer && (
         <div className="player" aria-label="Music player">
+          <button className="icon-button float-player-button" aria-label="Switch to floating player" title="Switch to floating player" onClick={() => { setSleepMenuOpen(false); setShowPlayer(false); }}><i className="ri-picture-in-picture-2-line" /></button>
           <div className="player-track">
             <img src={currentTrack.cover} alt="" />
             <div className="player-track-copy"><strong>{currentTrack.title}</strong><span>{currentTrack.artist}</span>{listeningSession && <span className="jam-status">{listeningSession.role === 'host' ? 'Live listening party' : 'Synced with host'} · {listeningSession.memberCount} listening</span>}</div>
             <button className="icon-button share-track-button" aria-label="Share song" title="Share song link" onClick={shareCurrentTrack}><i className="ri-share-line" /></button>
             <button className={`icon-button jam-track-button ${listeningSession?.role === 'host' ? 'is-active' : ''}`} aria-label={listeningSession?.role === 'host' ? 'Share listening party invite' : 'Start synchronized listening party'} title={listeningSession?.role === 'host' ? 'Share listening party invite' : 'Start synchronized listening party'} onClick={startListeningParty}><i className="ri-group-line" /></button>
-            <button className="icon-button like-button" aria-label="Save track" onClick={() => toggleSaved(currentTrack.id)}><i className="ri-heart-line" /></button>
+            <button className={`icon-button like-button ${savedTrackIds.includes(currentTrack.id) ? 'is-active' : ''}`} aria-label={savedTrackIds.includes(currentTrack.id) ? 'Remove song from liked songs' : 'Add song to liked songs'} title={savedTrackIds.includes(currentTrack.id) ? 'Liked' : 'Like song'} aria-pressed={savedTrackIds.includes(currentTrack.id)} onClick={() => toggleSaved(currentTrack.id)}><i className={savedTrackIds.includes(currentTrack.id) ? 'ri-heart-fill' : 'ri-heart-line'} /></button>
           </div>
           <div className="player-center" title="Keyboard shortcuts: Space to play or pause; left/right arrows to seek 5 seconds">
             <div className="player-actions">
@@ -550,7 +551,6 @@ export function App() {
                   {(sleepMinutes !== null || sleepAtTrackEnd) && <button type="button" role="menuitem" className="sleep-timer-cancel" onClick={cancelSleepTimer}>Cancel timer</button>}
                 </div>}
               </div>
-              <button className="icon-button float-player-button" aria-label="Float player" onClick={() => { setSleepMenuOpen(false); setShowPlayer(false); }}><i className="ri-picture-in-picture-2-line" /></button>
               <button className="icon-button mobile-close-player-button" aria-label="Close player" onClick={closePlayer}><i className="ri-close-line" /></button>
             </div>
             <div className="timeline"><span>{formatDuration(elapsed)}</span><input aria-label="Song timeline" type="range" min="0" max={duration} value={Math.min(elapsed, duration)} disabled={!duration || listeningSession?.role === 'guest'} onChange={(event) => { const next = Number(event.target.value); setElapsed(next); if (audioRef.current) audioRef.current.currentTime = next; }} /><span>{duration > 0 ? formatDuration(duration) : currentTrack.duration}</span></div>

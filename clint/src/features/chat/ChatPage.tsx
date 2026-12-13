@@ -52,7 +52,9 @@ export function ChatPage() {
   const [songQuery, setSongQuery] = useState('');
   const socketRef = useRef<Socket | null>(null);
   const activeRef = useRef(active);
+  const messageEndRef = useRef<HTMLDivElement>(null);
   useEffect(() => { activeRef.current = active; }, [active]);
+  useEffect(() => { messageEndRef.current?.scrollIntoView({ block: 'end' }); }, [messages]);
 
   useEffect(() => {
     setContacts([]);
@@ -168,7 +170,7 @@ export function ChatPage() {
             <span className="chat-private"><i className="ri-lock-line" /> PRIVATE</span>
           </div>
           {error && <p className="form-error chat-error"><i className="ri-error-warning-line" /> {error}</p>}
-          <div className="conversation-body">
+          <div className="conversation-body" aria-live="polite">
             {messages.length ? messages.map((message, index) => {
               const sharedTrack = message.sharedSong && serverTracks.find((track) => track.id === message.sharedSong?.id);
               return <div key={`${message.time}-${index}`} className={`message-row ${message.from === 'me' ? 'outgoing' : ''}`}>
@@ -176,6 +178,7 @@ export function ChatPage() {
                 <div>{message.sharedSong ? <Link className="shared-song-message" to={message.sharedSong.href}><i className={message.sharedSong.isJam ? 'ri-group-line' : 'ri-music-2-line'} /><span><strong>{sharedTrack?.title || 'Shared song'}</strong><small>{message.sharedSong.isJam ? 'Open listening party' : 'Tap to play'}</small></span><i className="ri-arrow-right-line" /></Link> : <p>{message.text}</p>}<small>{message.time}</small></div>
               </div>;
             }) : <p className="empty-note">No messages here yet. Start the conversation.</p>}
+            <div ref={messageEndRef} />
           </div>
           {songPickerOpen && <div className="chat-song-picker">
             <div className="chat-song-picker-heading"><strong>Share a song</strong><button className="icon-button" type="button" aria-label="Close song picker" onClick={() => setSongPickerOpen(false)}><i className="ri-close-line" /></button></div>

@@ -4,7 +4,7 @@ import { toArtist, toTrack, useApp, type ApiArtist, type ApiSong, type Artist } 
 import { apiRequest, assetUrl } from '../../services/api';
 
 const objectIdPattern = /^[a-f\d]{24}$/i;
-type ArtistComment = { _id: string; author: { username: string; profileImage?: string } | string; body: string; createdAt: string };
+type ArtistComment = { _id: string; author: { username: string; profileImage?: string; role?: string } | string; body: string; createdAt: string };
 type ArtistPost = ApiSong & { comments: ArtistComment[]; likes: string[]; createdAt: string };
 
 export function ArtistPage() {
@@ -134,7 +134,7 @@ export function ArtistPage() {
               <div className="post-comments-heading"><strong>Notes</strong><span>{post.comments.length} {post.comments.length === 1 ? 'comment' : 'comments'}</span></div>
               {post.comments.length ? <div className="post-comment-list">{post.comments.map((item) => {
                 const author = typeof item.author === 'string' ? null : item.author;
-                const authorName = author?.username || 'Listener';
+                const authorName = author?.role === 'admin' ? 'Spotify' : author?.username || 'Listener';
                 return <div key={item._id}><span className="avatar avatar-tiny">{author?.profileImage ? <img src={assetUrl(author.profileImage)} alt="" /> : authorName.slice(0, 1).toUpperCase()}</span><p><strong>{authorName}</strong> {item.body}</p></div>;
               })}</div> : <p className="post-empty-comments">No notes yet. Be the first to share one.</p>}
               <form onSubmit={(event) => addComment(event, post._id)}>
