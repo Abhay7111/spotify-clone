@@ -4,10 +4,15 @@ import Song from '../models/Song.js';
 import { authenticate, optionallyAuthenticate } from '../middleware/auth.js';
 
 const router = Router();
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 router.get('/public', optionallyAuthenticate, async (req, res, next) => {
   try {
-    const playlists = await Playlist.find({ isPublic: true }).sort({ updatedAt: -1 }).limit(50).populate('owner', 'username artistName role').populate({ path: 'songs', populate: { path: 'artist', select: 'username artistName profileImage' } });
+    const query = String(req.query.q || '').trim();
+    if (query.length > 100) return res.status(400).json({ error: 'Playlist search must be 100 characters or fewer.' });
+    const filter = { isPublic: true };
+    if (query) filter.name = { $regex: escapeRegex(query), $options: 'i' };
+    const playlists = await Playlist.find(filter).sort({ updatedAt: -1 }).limit(50).populate('owner', 'username artistName role').populate({ path: 'songs', populate: { path: 'artist', select: 'username artistName profileImage' } });
     const blocked = req.user?.blockedArtists || [];
     res.json({ playlists: playlists.map((playlist) => {
       const item = playlist.toObject();
@@ -42,7 +47,6 @@ router.post('/', async (req, res, next) => {
     const name = String(req.body.name || '').trim();
     if (!name || name.length > 80) return res.status(400).json({ error: 'Playlist name must be between 1 and 80 characters.' });
     const isPublic = req.body.isPublic === true;
-    if (isPublic && !['artist', 'admin'].includes(req.user.role)) return res.status(403).json({ error: 'Only approved artists and admins can publish public playlists.' });
     const playlist = await Playlist.create({ name, owner: req.user._id, isPublic });
     res.status(201).json({ playlist });
   } catch (error) { next(error); }
@@ -50,14 +54,17 @@ router.post('/', async (req, res, next) => {
 
 router.patch('/:id', async (req, res, next) => {
   try {
-    const name = String(req.body.name || '').trim();
-    if (!name || name.length > 80) return res.status(400).json({ error: 'Playlist name must be between 1 and 80 characters.' });
-    const updates = { name };
+    const updates = {};
+    if (req.body.name !== undefined) {
+      const name = String(req.body.name).trim();
+      if (!name || name.length > 80) return res.status(400).json({ error: 'Playlist name must be between 1 and 80 characters.' });
+      updates.name = name;
+    }
     if (req.body.isPublic !== undefined) {
       if (typeof req.body.isPublic !== 'boolean') return res.status(400).json({ error: 'Playlist visibility must be true or false.' });
-      if (req.body.isPublic && !['artist', 'admin'].includes(req.user.role)) return res.status(403).json({ error: 'Only approved artists and admins can publish public playlists.' });
       updates.isPublic = req.body.isPublic;
     }
+    if (!Object.keys(updates).length) return res.status(400).json({ error: 'Provide a playlist name or visibility.' });
     const playlist = await Playlist.findOneAndUpdate({ _id: req.params.id, owner: req.user._id }, updates, { new: true, runValidators: true });
     if (!playlist) return res.status(404).json({ error: 'Playlist not found.' });
     res.json({ playlist });

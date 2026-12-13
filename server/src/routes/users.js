@@ -63,7 +63,7 @@ router.get('/artists/:id', async (req, res, next) => {
   try {
     const artist = await User.findOne({ _id: req.params.id, role: 'artist' }).select('username artistName profileImage bio followers');
     if (!artist) return res.status(404).json({ error: 'Artist not found.' });
-    const posts = await Song.find({ artist: artist.id, published: true }).sort({ createdAt: -1 }).populate('comments.author', 'username profileImage');
+    const posts = await Song.find({ artist: artist.id, published: true }).sort({ createdAt: -1 }).populate('comments.author', 'username profileImage role');
     res.json({ artist: { ...artist.toObject(), postCount: posts.length }, posts });
   } catch (error) { next(error); }
 });

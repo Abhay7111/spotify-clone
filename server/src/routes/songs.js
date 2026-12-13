@@ -55,7 +55,7 @@ router.get('/', optionallyAuthenticate, async (req, res, next) => {
 
 router.get('/:id', async (req, res, next) => {
   try {
-    const song = await Song.findOne({ _id: req.params.id, published: true }).populate('artist', 'username artistName profileImage').populate('comments.author', 'username profileImage');
+    const song = await Song.findOne({ _id: req.params.id, published: true }).populate('artist', 'username artistName profileImage').populate('comments.author', 'username profileImage role');
     if (!song) return res.status(404).json({ error: 'Song not found.' });
     res.json({ song });
   } catch (error) { next(error); }
@@ -197,7 +197,7 @@ router.post('/:id/comments', authenticate, async (req, res, next) => {
     if (!song) return res.status(404).json({ error: 'Song not found.' });
     song.comments.push({ author: req.user._id, body });
     await song.save();
-    await song.populate('comments.author', 'username profileImage');
+    await song.populate('comments.author', 'username profileImage role');
     res.status(201).json({ comment: song.comments.at(-1) });
   } catch (error) { next(error); }
 });
