@@ -6,6 +6,7 @@ import Notification from '../models/Notification.js';
 import Playlist from '../models/Playlist.js';
 import Mood from '../models/Mood.js';
 import ArtistReport from '../models/ArtistReport.js';
+import CommunitySettings, { defaultRoleBackgrounds } from '../models/CommunitySettings.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { listMoods } from '../services/moods.js';
 
@@ -29,6 +30,31 @@ router.get('/overview', async (_req, res, next) => {
       Song.countDocuments(), User.countDocuments({ role: 'artist' }), User.countDocuments({ role: 'listener' }), User.countDocuments({ artistStatus: 'pending' }),
     ]);
     res.json({ songs, artists, listeners, pendingArtists });
+  } catch (error) { next(error); }
+});
+
+router.get('/community-settings', async (_req, res, next) => {
+  try {
+    const settings = await CommunitySettings.findOne({ key: 'global' }).select('listenerBackground artistBackground').lean();
+    res.json({ backgrounds: {
+      listenerBackground: settings?.listenerBackground || defaultRoleBackgrounds.listenerBackground,
+      artistBackground: settings?.artistBackground || defaultRoleBackgrounds.artistBackground,
+    } });
+  } catch (error) { next(error); }
+});
+
+router.patch('/community-settings', async (req, res, next) => {
+  try {
+    const { listenerBackground, artistBackground } = req.body;
+    if (![listenerBackground, artistBackground].every((color) => typeof color === 'string' && /^#[\da-f]{6}$/i.test(color))) {
+      return res.status(400).json({ error: 'Choose a valid six-digit hex color for listeners and artists.' });
+    }
+    const settings = await CommunitySettings.findOneAndUpdate(
+      { key: 'global' },
+      { $set: { listenerBackground: listenerBackground.toLowerCase(), artistBackground: artistBackground.toLowerCase() }, $setOnInsert: { key: 'global' } },
+      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
+    ).select('listenerBackground artistBackground');
+    res.json({ backgrounds: { listenerBackground: settings.listenerBackground, artistBackground: settings.artistBackground } });
   } catch (error) { next(error); }
 });
 

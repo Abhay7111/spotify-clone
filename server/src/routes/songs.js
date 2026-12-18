@@ -12,6 +12,7 @@ import { authenticate, optionallyAuthenticate, requireRole } from '../middleware
 
 const router = Router();
 const uploadDirectory = path.join(os.tmpdir(), 'sportify-incoming');
+const maxAudioBytes = 26 * 1024 * 1024;
 const storage = multer.diskStorage({
   destination: async (_req, _file, callback) => {
     try { await fs.mkdir(uploadDirectory, { recursive: true }); callback(null, uploadDirectory); }
@@ -40,12 +41,29 @@ const duplicateTitle = (title, excludedId) => Song.exists({
   ...(excludedId ? { _id: { $ne: excludedId } } : {}),
 });
 const duplicateTitleError = () => Object.assign(new Error('A song with this title already exists.'), { status: 409 });
+const parseTags = (value) => {
+  if (value === undefined || value === '') return [];
+  const values = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : null;
+  if (!values) throw Object.assign(new Error('Tags must be a comma-separated list.'), { status: 400 });
+  if (values.length > 10 || values.some((tag) => typeof tag !== 'string')) {
+    throw Object.assign(new Error('Add no more than 10 song tags.'), { status: 400 });
+  }
+  const tags = [...new Set(values.map((tag) => tag.trim().toLowerCase()).filter(Boolean))];
+  if (tags.some((tag) => tag.length > 24)) {
+    throw Object.assign(new Error('Each song tag must be 24 characters or fewer.'), { status: 400 });
+  }
+  return tags;
+};
 
 router.get('/', optionallyAuthenticate, async (req, res, next) => {
   try {
     const q = String(req.query.q || '').trim().slice(0, 100);
     const filter = { published: true };
-    if (q) filter.$or = [{ title: new RegExp(escapeRegex(q), 'i') }, { artistName: new RegExp(escapeRegex(q), 'i') }];
+    if (q) filter.$or = [
+      { title: new RegExp(escapeRegex(q), 'i') },
+      { artistName: new RegExp(escapeRegex(q), 'i') },
+      { tags: new RegExp(escapeRegex(q), 'i') },
+    ];
     const platformBlocked = await User.find({ role: 'artist', platformBlocked: true }).distinct('_id');
     const blocked = [...platformBlocked, ...(req.user?.blockedArtists || [])];
     if (blocked.length) filter.artist = { $nin: blocked };
@@ -80,9 +98,11 @@ router.post('/', authenticate, requireRole('artist', 'admin'), requireImageKit, 
   try {
     const audio = req.files?.audio?.[0];
     if (!audio) throw Object.assign(new Error('An audio file is required.'), { status: 400 });
+    if (audio.size > maxAudioBytes) throw Object.assign(new Error('Audio files must be 26 MB or smaller.'), { status: 413 });
     const { title, artistName } = req.body;
     if (!title?.trim() || !artistName?.trim()) throw Object.assign(new Error('Track title and artist name are required.'), { status: 400 });
     if (await duplicateTitle(title)) throw duplicateTitleError();
+    const tags = parseTags(req.body.tags);
     const duration = req.body.duration === undefined || req.body.duration === '' ? 0 : Number(req.body.duration);
     if (!Number.isFinite(duration) || duration < 0) throw Object.assign(new Error('Track duration must be a non-negative number of seconds.'), { status: 400 });
 
@@ -110,6 +130,7 @@ router.post('/', authenticate, requireRole('artist', 'admin'), requireImageKit, 
       artistName: artistName.trim(),
       artist: req.user._id,
       duration: Math.round(duration),
+      tags,
       audioUrl: uploadedAudio.url,
       posterUrl,
       published: true,
@@ -148,6 +169,13 @@ router.patch('/:id', authenticate, async (req, res, next) => {
       if (!title || title.length > 120) return res.status(400).json({ error: 'Song title must be between 1 and 120 characters.' });
       if (title.toLowerCase() !== song.title.toLowerCase() && await duplicateTitle(title, song._id)) return res.status(409).json({ error: 'A song with this title already exists.' });
       song.title = title;
+    }
+    if (req.body.tags !== undefined) {
+      try {
+        song.tags = parseTags(req.body.tags);
+      } catch (error) {
+        return res.status(error.status || 400).json({ error: error.message });
+      }
     }
     for (const field of ['artistName', 'posterUrl', 'published']) if (req.body[field] !== undefined) song[field] = req.body[field];
     await song.save();

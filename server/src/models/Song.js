@@ -13,6 +13,7 @@ const songSchema = new mongoose.Schema({
   audioUrl: { type: String, required: true },
   posterUrl: { type: String, default: '' },
   duration: { type: Number, min: 0, default: 0 },
+  tags: { type: [{ type: String, trim: true, maxlength: 24 }], default: [] },
   likes: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   savedBy: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   comments: [commentSchema],

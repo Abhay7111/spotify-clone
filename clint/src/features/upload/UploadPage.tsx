@@ -4,6 +4,9 @@ import { toTrack, useApp, type ApiSong, type Track } from '../../app/AppContext'
 import { apiRequest } from '../../services/api';
 import { readAudioDuration, readAudioMetadata } from '../../services/audioMetadata';
 
+const maxAudioBytes = 26 * 1024 * 1024;
+const formatFileSize = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+
 export function UploadPage() {
   const { user, token, uploadedTracks, addUpload, updateUpload, removeUpload } = useApp();
   const navigate = useNavigate();
@@ -15,6 +18,7 @@ export function UploadPage() {
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [artistName, setArtistName] = useState(user?.username || '');
+  const [tags, setTags] = useState('');
   const [coverPreview, setCoverPreview] = useState('');
   const [error, setError] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -45,6 +49,11 @@ export function UploadPage() {
     setArtistName(user?.username || '');
     setCoverFile(null);
     setCoverPreview('');
+    durationRead.current = null;
+    if (file.size > maxAudioBytes) {
+      setError(`This file is ${formatFileSize(file.size)}. Audio files must be 26 MB or smaller.`);
+      return;
+    }
     durationRead.current = readAudioDuration(file);
     void durationRead.current.then((duration) => {
       if (version === selectionVersion.current && duration) setAudioDuration(duration);
@@ -72,6 +81,7 @@ export function UploadPage() {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!audioFile || !title.trim() || !artistName.trim()) { setError('Add an audio file, title, and artist name to publish.'); return; }
+    if (audioFile.size > maxAudioBytes) { setError(`This file is ${formatFileSize(audioFile.size)}. Audio files must be 26 MB or smaller.`); return; }
     if (!token || (user?.role !== 'artist' && user?.role !== 'admin')) { setError('Sign in with an approved artist or admin account to publish music.'); return; }
     setError('');
     setUploading(true);
@@ -80,6 +90,7 @@ export function UploadPage() {
       formData.set('audio', audioFile);
       formData.set('title', title.trim());
       formData.set('artistName', artistName.trim());
+      formData.set('tags', tags);
       const duration = audioDuration || await durationRead.current || 0;
       formData.set('duration', String(duration));
       if (coverFile) formData.set('poster', coverFile);
@@ -89,6 +100,7 @@ export function UploadPage() {
       setMyTracks((previous) => [track, ...previous.filter((item) => item.id !== track.id)]);
       setPublishedTitle(track.title);
       setAudioFile(null);
+      setTags('');
       setAudioDuration(0);
       durationRead.current = null;
       setCoverFile(null);
@@ -128,12 +140,13 @@ export function UploadPage() {
     <div className="upload-layout"><form className="upload-form" onSubmit={submit}>
       <label className="field-label">Your audio file</label>
       <button type="button" className={`drop-zone ${audioFile ? 'has-file' : ''}`} onClick={() => fileInput.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); chooseAudio(event.dataTransfer.files[0]); }}>
-        <span className="drop-icon"><i className={audioFile ? 'ri-music-2-line' : 'ri-upload-cloud-2-line'} /></span><strong>{audioFile ? audioFile.name : 'Drop your track here'}</strong><span>{audioFile ? 'Looking good. Click to choose another.' : 'MP3, WAV, FLAC · Up to 100 MB'}</span><span className="browse-button">{audioFile ? 'Choose another file' : 'Browse files'}</span>
+        <span className="drop-icon"><i className={audioFile ? 'ri-music-2-line' : 'ri-upload-cloud-2-line'} /></span><strong>{audioFile ? audioFile.name : 'Drop your track here'}</strong><span>{audioFile ? `${formatFileSize(audioFile.size)} · ${audioFile.size > maxAudioBytes ? 'Maximum 26 MB' : 'Ready to upload'}` : 'MP3, WAV, FLAC · Up to 26 MB'}</span><span className="browse-button">{audioFile ? 'Choose another file' : 'Browse files'}</span>
       </button><input ref={fileInput} hidden type="file" accept="audio/*" onChange={(event) => chooseAudio(event.target.files?.[0])} />
       {audioFile && <div className="track-details-form"><div className="field-row"><label className="form-field"><span>Track title <b>*</b></span><input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Give it a name" required /></label><label className="form-field"><span>Artist name <b>*</b></span><input value={artistName} onChange={(event) => setArtistName(event.target.value)} placeholder="The name people know you by" required /></label></div>
+      <label className="form-field upload-tags-field"><span>Tags <small>OPTIONAL · UP TO 10</small></span><input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="indie, ambient, acoustic" aria-describedby="upload-tags-help" /><small id="upload-tags-help">Separate tags with commas to help listeners discover your track.</small></label>
       <label className="field-label">Cover art <span className="optional-label">OPTIONAL · SQUARE IMAGE LOOKS BEST</span></label>
       <div className="cover-upload-row"><button type="button" className="cover-preview" onClick={() => document.getElementById('cover-file')?.click()}>{coverPreview ? <img src={coverPreview} alt="Selected cover art" /> : <i className="ri-image-add-line" />}</button><div><strong>{coverFile?.name || 'Give your track a face.'}</strong><p>JPG, PNG or WebP. We’ll show a placeholder if you skip this.</p><button className="small-outline-button" type="button" onClick={() => document.getElementById('cover-file')?.click()}>{coverFile ? 'Change image' : 'Add cover art'}</button><input id="cover-file" hidden type="file" accept="image/*" onChange={(event) => chooseCover(event.target.files?.[0])} /></div></div>
-      <label className="checkbox-field"><input type="checkbox" defaultChecked /><span>Let listeners save and share this track.</span></label><div className="upload-actions"><span><i className="ri-lock-line" /> You keep the rights to your music.</span><button className="primary-button" type="submit" disabled={uploading} aria-busy={uploading}>{uploading ? <><i className="ri-loader-4-line upload-spinner" aria-hidden="true" /> Uploading...</> : <>Share your song <i className="ri-arrow-right-up-line" /></>}</button></div></div>}
+      <label className="checkbox-field"><input type="checkbox" defaultChecked /><span>Let listeners save and share this track.</span></label><div className="upload-actions"><span><i className="ri-lock-line" /> You keep the rights to your music.</span><button className="primary-button" type="submit" disabled={uploading || (audioFile !== null && audioFile.size > maxAudioBytes)} aria-busy={uploading}>{uploading ? <><i className="ri-loader-4-line upload-spinner" aria-hidden="true" /> Uploading...</> : <>Share your song <i className="ri-arrow-right-up-line" /></>}</button></div></div>}
       {error && <p className="form-error"><i className="ri-error-warning-line" /> {error}</p>}
     </form>
     <aside className="upload-sidebar"><div className="upload-tip"><span className="tip-icon"><i className="ri-lightbulb-line" /></span><p className="eyebrow">A LITTLE HEADS-UP</p><h3>Keep it yours.</h3><p>Only share music you created or have permission to publish. A simple cover image helps your track stand out.</p></div><div className="upload-checklist"><p className="eyebrow">A GOOD UPLOAD HAS</p><span><i className={audioFile ? 'ri-checkbox-circle-fill' : 'ri-checkbox-blank-circle-line'} /> Audio file</span><span><i className={title ? 'ri-checkbox-circle-fill' : 'ri-checkbox-blank-circle-line'} /> Track title</span><span><i className={artistName ? 'ri-checkbox-circle-fill' : 'ri-checkbox-blank-circle-line'} /> Artist name</span><span><i className={coverFile ? 'ri-checkbox-circle-fill' : 'ri-checkbox-blank-circle-line'} /> Cover art <small>nice to have</small></span></div></aside></div>

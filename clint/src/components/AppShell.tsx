@@ -1,20 +1,33 @@
-import { useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useApp } from '../app/AppContext';
+import { apiRequest } from '../services/api';
 
 const navigation = [
   { to: '/', label: 'Home', icon: 'ri-home-5-line' },
   { to: '/search', label: 'Search', icon: 'ri-search-line' },
   { to: '/library', label: 'Your library', icon: 'ri-album-line' },
 ];
+type RoleBackgrounds = { listenerBackground: string; artistBackground: string };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, logout, notificationCount, playlists } = useApp();
   const [accountOpen, setAccountOpen] = useState(false);
+  const [roleBackgrounds, setRoleBackgrounds] = useState<RoleBackgrounds>({ listenerBackground: '#10110f', artistBackground: '#10110f' });
   const location = useLocation();
+  useEffect(() => {
+    let active = true;
+    apiRequest<{ backgrounds: RoleBackgrounds }>('/users/community-settings')
+      .then(({ backgrounds }) => { if (active) setRoleBackgrounds(backgrounds); })
+      .catch((error: unknown) => console.error('Unable to load community appearance settings:', error));
+    return () => { active = false; };
+  }, []);
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
   }, [location.pathname]);
+  const roleBackground = user?.role === 'artist'
+    ? roleBackgrounds.artistBackground
+    : user?.role === 'listener' ? roleBackgrounds.listenerBackground : undefined;
 
   return (
     <div className="app-frame">
@@ -54,13 +67,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {accountOpen && <div className="account-popover">
               <Link to="/settings" onClick={() => setAccountOpen(false)}>Settings <i className="ri-settings-3-line" /></Link>
               <Link to="/about" onClick={() => setAccountOpen(false)}>About this application <i className="ri-information-line" /></Link>
-              <Link to="/artist-signup" onClick={() => setAccountOpen(false)}>Join as an artist <i className="ri-mic-line" /></Link>
+              {user?.role !== 'artist' && user?.role !== 'admin' && <Link to="/artist-signup" onClick={() => setAccountOpen(false)}>Join as an artist <i className="ri-mic-line" /></Link>}
               {user?.role === 'admin' && <Link to="/admin" onClick={() => setAccountOpen(false)}>Admin dashboard <i className="ri-shield-user-line" /></Link>}
               {user ? <button onClick={() => { logout(); setAccountOpen(false); }}>Log out <i className="ri-logout-box-r-line" /></button> : <Link to="/login" onClick={() => setAccountOpen(false)}>Log in <i className="ri-login-box-line" /></Link>}
             </div>}
           </div>
         </header>
-        <div className="page-scroll"><div className="page-content">{children}</div></div>
+        <div className="page-scroll" style={roleBackground ? { '--role-background': roleBackground } as CSSProperties : undefined}><div className="page-content">{children}</div></div>
       </main>
       <div className="mobile-nav">
         {navigation.map((item) => <NavLink key={item.to} end={item.to === '/'} to={item.to}><i className={item.icon} /><span>{item.label}</span></NavLink>)}

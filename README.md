@@ -9,9 +9,9 @@ The interface takes inspiration from modern music-streaming layouts without usin
 - Email or username login, account creation, artist applications, password reset by emailed, expiring token, and device-session limits.
 - Search by track title or artist; follow/unfollow and block artists; artist pages; music playback, seek, skip, repeat, sleep timer, saved volume, and a floating/restore player. Keyboard shortcuts: Space toggles playback and the left/right arrows seek five seconds.
 - Shareable song links with best-effort autoplay, plus optional synchronized listening parties with host-controlled playback and seek.
-- Song uploads with audio, title, artist, duration, and optional cover art. MP3 ID3v2 title, artist, and embedded cover tags are prefilled when available; duration is read from the audio file when supported.
+- Song uploads with audio, title, artist, up to 10 searchable tags, duration, and optional cover art. MP3 ID3v2 title, artist, and embedded cover tags are prefilled when available; duration is read from the audio file when supported.
 - Profiles, listening history, likes, saved songs, playlists, comments, artist reports and moderation, admin content review and CRUD, artist approvals, announcements, notification inbox, and direct messages.
-- System/light/dark appearance, feed preferences, account/device settings, and sign out.
+- System/light/dark appearance, role-based community background colors, feed preferences, account/device settings, and sign out.
 
 Artist profiles, songs, search results, admin records, notifications, and chat contacts are loaded from the API and MongoDB; there are no bundled sample artists or songs. The catalog stays empty and reports an API error until the backend is available and the database contains records. Theme and feed preferences stay in browser storage. Guest likes, follows, and playlists are local until the user signs in; signed-in account data is stored by the API.
 
@@ -145,6 +145,7 @@ Device limits are 2 for listeners, 4 for approved artists, and 2 for admins. Sig
 | `GET` | `/api/users/me` | Signed in | Read current profile |
 | `PATCH` | `/api/users/me` | Signed in | Update username, artist name, bio, or profile image URL |
 | `POST` | `/api/users/artist/apply` | Signed in | Apply for artist approval |
+| `GET` | `/api/users/community-settings` | Public | Read listener and artist background colors |
 | `GET` | `/api/users/artists?q=...` | Public | Search approved artists |
 | `GET` | `/api/users/artists/:id` | Public | Artist profile and published songs |
 | `POST` | `/api/users/artists/:id/reports` | Signed in | Report an artist (`category`, `details`, max 1000 characters) |
@@ -167,10 +168,10 @@ Artist applications remain pending until an administrator approves or rejects th
 
 | Method | Route | Access | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/api/songs?q=...` | Public | Search/list published songs |
-| `GET` | `/api/songs/:id` | Public | Song, comments, and artist |
+| `GET` | `/api/songs?q=...` | Public | Search/list published songs by title, artist, or tag |
+| `GET` | `/api/songs/:id` | Public | Song, comments, tags, and artist |
 | `POST` | `/api/songs/:id/play` | Signed in | Add song to listening history |
-| `POST` | `/api/songs` | Approved artist or admin | Upload `audio`, `title`, `artistName`, `duration` in seconds, optional `poster` |
+| `POST` | `/api/songs` | Approved artist or admin | Upload `audio` (up to 26 MB), `title`, `artistName`, `duration` in seconds, optional `poster` |
 | `PATCH` | `/api/songs/:id` | Owner or admin | Edit track details or publication state |
 | `DELETE` | `/api/songs/:id` | Owner or admin | Delete a track |
 | `POST` | `/api/songs/:id/like` | Signed in | Toggle like |
@@ -179,7 +180,7 @@ Artist applications remain pending until an administrator approves or rejects th
 | `GET` | `/api/songs/me/liked` | Signed in | List liked songs |
 | `GET` | `/api/songs/me/posts` | Approved artist or admin | List own posts, or all posts for admin |
 
-New song audio and posters are uploaded to ImageKit; only their CDN URLs are stored in MongoDB. The API stages incoming files in the system temporary directory and removes them after the upload, including on failure. Song uploads are unavailable until `IMAGEKIT_PRIVATE_KEY` is configured.
+New song audio and posters are uploaded to ImageKit; only their CDN URLs are stored in MongoDB. Audio files larger than 26 MB are rejected, and the upload form displays each selected file's size. The API stages incoming files in the system temporary directory and removes them after the upload, including on failure. Song uploads are unavailable until `IMAGEKIT_PRIVATE_KEY` is configured.
 
 ### Admin
 
@@ -188,6 +189,7 @@ Every `/api/admin/*` route requires the admin role:
 - `GET /api/admin/overview` — counts for songs, artists, listeners, and pending approvals.
 - `GET /api/admin/songs` — all songs with artist details.
 - `GET /api/admin/artist-reports` — recent artist reports and globally blocked artists.
+- `GET /api/admin/community-settings` and `PATCH /api/admin/community-settings` — read or customize listener and artist background colors.
 - `POST /api/admin/artists/:id/block` and `POST /api/admin/artists/:id/unblock` — globally hide or restore an artist and their releases.
 - `PATCH /api/admin/artist-reports/:id` with `{ "status": "resolved" }` — mark a report reviewed.
 - `GET /api/admin/users?role=listener|artist|admin` — user list.

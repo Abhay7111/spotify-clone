@@ -12,7 +12,7 @@ type ArtistPost = ApiSong & { comments: ArtistComment[]; likes: string[]; create
 
 export function ArtistPage() {
   const { artistId = '' } = useParams();
-  const { followedIds, toggleFollow, removeFollow, playTrack, token, savedTrackIds, toggleSaved } = useApp();
+  const { user, followedIds, toggleFollow, removeFollow, playTrack, token, savedTrackIds, toggleSaved } = useApp();
   const [profile, setProfile] = useState<Artist | null>(null);
   const [artistPosts, setArtistPosts] = useState<ArtistPost[]>([]);
   const [profileError, setProfileError] = useState('');
@@ -197,7 +197,7 @@ export function ArtistPage() {
         </article>)}
       </section>}
     </>}
-    <div className="artist-footer"><span>THE HUMAN BEHIND THE SOUND</span><Link to="/artist-signup">Share your own music <i className="ri-arrow-right-up-line" /></Link></div>
+    <div className="artist-footer"><span>THE HUMAN BEHIND THE SOUND</span>{user?.role === 'artist' || user?.role === 'admin' ? <Link to="/upload">Manage releases <i className="ri-arrow-right-up-line" /></Link> : <Link to="/artist-signup">Share your own music <i className="ri-arrow-right-up-line" /></Link>}</div>
     {reportOpen && <div className="artist-report-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setReportOpen(false); }}>
       <section className="artist-report-dialog" role="dialog" aria-modal="true" aria-labelledby="artist-report-title">
         <button className="icon-button artist-report-close" type="button" aria-label="Close report form" onClick={() => setReportOpen(false)}><i className="ri-close-line" /></button>

@@ -3,9 +3,20 @@ import User from '../models/User.js';
 import Song from '../models/Song.js';
 import Notification from '../models/Notification.js';
 import ArtistReport from '../models/ArtistReport.js';
+import CommunitySettings, { defaultRoleBackgrounds } from '../models/CommunitySettings.js';
 import { authenticate, optionallyAuthenticate, requireRole } from '../middleware/auth.js';
 
 const router = Router();
+
+router.get('/community-settings', async (_req, res, next) => {
+  try {
+    const settings = await CommunitySettings.findOne({ key: 'global' }).select('listenerBackground artistBackground').lean();
+    res.json({ backgrounds: {
+      listenerBackground: settings?.listenerBackground || defaultRoleBackgrounds.listenerBackground,
+      artistBackground: settings?.artistBackground || defaultRoleBackgrounds.artistBackground,
+    } });
+  } catch (error) { next(error); }
+});
 
 router.get('/me', authenticate, async (req, res) => {
   const user = req.user.toObject();

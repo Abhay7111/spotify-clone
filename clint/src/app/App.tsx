@@ -568,7 +568,7 @@ export function App() {
         </div>
       )}
       {currentTrack && !showPlayer && (
-        <div className="floating-player" aria-label="Floating music controls">
+        <div className={`floating-player ${isPlaying ? 'is-playing' : ''}`} aria-label="Floating music controls">
           <button className="floating-poster-button" aria-label="Open player. Double-click to toggle playback." title={`${currentTrack.title} · click to open, double-click to toggle playback`} onClick={() => {
             if (floatingClickTimeoutRef.current !== null) {
               window.clearTimeout(floatingClickTimeoutRef.current);

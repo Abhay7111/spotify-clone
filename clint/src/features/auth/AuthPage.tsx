@@ -77,7 +77,7 @@ export function AuthPage({ signup = false, artistSignup = false, resetPassword =
       </form>
       {(showForgot || resetPassword) && <button className="text-link back-login" onClick={() => { setShowForgot(false); navigate('/login'); }}><i className="ri-arrow-left-line" /> Back to log in</button>}
       {!showForgot && !resetPassword && <div className="auth-switch">{artistSignup ? <>Already listening here? <Link to="/login">Log in</Link></> : signup ? <>Already have an account? <Link to="/login">Log in</Link></> : <>New around here? <Link to="/signup">Create an account</Link></>}</div>}
-      {!signup && !artistSignup && !resetPassword && <Link className="artist-signup-link" to="/artist-signup"><i className="ri-mic-line" /> Are you an independent artist? <span>Join the community <i className="ri-arrow-right-line" /></span></Link>}
+      {!signup && !artistSignup && !resetPassword && user?.role !== 'artist' && user?.role !== 'admin' && <Link className="artist-signup-link" to="/artist-signup"><i className="ri-mic-line" /> Are you an independent artist? <span>Join the community <i className="ri-arrow-right-line" /></span></Link>}
       <p className="demo-notice">SIGN IN REQUIRES THE SPOTIFY API AND DATABASE TO BE RUNNING.</p>
     </div></div>
   </div>;
