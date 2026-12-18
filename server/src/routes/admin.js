@@ -5,6 +5,7 @@ import User from '../models/User.js';
 import Notification from '../models/Notification.js';
 import Playlist from '../models/Playlist.js';
 import Mood from '../models/Mood.js';
+import ArtistReport from '../models/ArtistReport.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { listMoods } from '../services/moods.js';
 
@@ -35,6 +36,55 @@ router.get('/songs', async (req, res, next) => {
   try {
     const songs = await Song.find().sort({ createdAt: -1 }).populate('artist', 'username artistName profileImage');
     res.json({ songs });
+  } catch (error) { next(error); }
+});
+
+router.get('/artist-reports', async (_req, res, next) => {
+  try {
+    const [reports, blockedArtists] = await Promise.all([
+      ArtistReport.find().sort({ createdAt: -1 }).limit(200)
+        .populate('artist', 'username artistName profileImage role platformBlocked')
+        .populate('reporter', 'username'),
+      User.find({ role: 'artist', platformBlocked: true }).select('username artistName profileImage').sort({ platformBlockedAt: -1 }),
+    ]);
+    res.json({ reports, blockedArtists });
+  } catch (error) { next(error); }
+});
+
+router.post('/artists/:id/block', async (req, res, next) => {
+  try {
+    const artist = await User.findOneAndUpdate(
+      { _id: req.params.id, role: 'artist' },
+      { $set: { platformBlocked: true, platformBlockedAt: new Date() } },
+      { new: true, runValidators: true },
+    ).select('_id username artistName platformBlocked platformBlockedAt');
+    if (!artist) return res.status(404).json({ error: 'Artist not found.' });
+    res.json({ artist });
+  } catch (error) { next(error); }
+});
+
+router.post('/artists/:id/unblock', async (req, res, next) => {
+  try {
+    const artist = await User.findOneAndUpdate(
+      { _id: req.params.id, role: 'artist' },
+      { $set: { platformBlocked: false }, $unset: { platformBlockedAt: 1 } },
+      { new: true, runValidators: true },
+    ).select('_id username artistName platformBlocked');
+    if (!artist) return res.status(404).json({ error: 'Artist not found.' });
+    res.json({ artist });
+  } catch (error) { next(error); }
+});
+
+router.patch('/artist-reports/:id', async (req, res, next) => {
+  try {
+    if (req.body.status !== 'resolved') return res.status(400).json({ error: 'Report status must be resolved.' });
+    const report = await ArtistReport.findByIdAndUpdate(
+      req.params.id,
+      { $set: { status: 'resolved', reviewedAt: new Date(), reviewedBy: req.user._id } },
+      { new: true, runValidators: true },
+    );
+    if (!report) return res.status(404).json({ error: 'Artist report not found.' });
+    res.json({ report });
   } catch (error) { next(error); }
 });
 

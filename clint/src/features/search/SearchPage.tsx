@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { toArtist, toTrack, useApp, type ApiArtist, type ApiPlaylist, type ApiSong, type Artist, type Playlist, type Track } from '../../app/AppContext';
 import { ArtistCard } from '../../components/ArtistCard';
 import { TrackCard } from '../../components/TrackCard';
+import { AddToPlaylistButton } from '../../components/AddToPlaylistButton';
 import { apiRequest } from '../../services/api';
 
 type BrowseMood = { _id: string; name: string; query: string; color: string; image: string };
@@ -126,7 +127,7 @@ export function SearchPage() {
               <button className="song-play" aria-label={`Play ${track.title}`} onClick={() => playTrack(track)}><i className="ri-play-fill" /></button>
               <div className="song-copy"><strong>{track.title}</strong>{track.createdByAdmin ? <span>{track.artist}</span> : <Link to={`/artist/${track.artistId}`}>{track.artist}</Link>}</div>
               <span className="song-duration">{track.duration}</span>
-              <button className="icon-button" aria-label="More options"><i className="ri-more-fill" /></button>
+              <AddToPlaylistButton track={track} compact />
             </div>)}</div> : <p className="empty-note">{searchError ? 'Search is unavailable until the library server is reachable.' : remoteReady ? 'No songs found. Try a different search.' : 'Searching the library...'}</p>}
           </section>}
           {(type === 'all' || type === 'artists') && <section className="content-section">
@@ -147,8 +148,8 @@ export function SearchPage() {
           {type === 'all' && <section className="content-section genres-section">
             <div className="section-heading"><div><p className="eyebrow">TAKE A DIFFERENT PATH</p><h2>Browse by mood</h2></div></div>
             {moodError && <p className="form-error">{moodError}</p>}
-            {moods.length ? <div className="genre-grid">{moods.map((mood) => <button key={mood._id} style={{ backgroundColor: mood.color }} onClick={() => updateQuery(mood.query)}>
-              <span>{mood.name}</span><img src={mood.image} alt="" loading="lazy" />
+            {moods.length ? <div className="genre-grid">{moods.map((mood) => <button className="mood-card" key={mood._id} style={{ backgroundColor: mood.color }} onClick={() => updateQuery(mood.query)} aria-label={`Browse ${mood.name} music`}>
+              <span>{mood.name}</span><img src={mood.image} alt="" loading="lazy" /><i className="ri-arrow-right-up-line" aria-hidden="true" />
             </button>)}</div> : !moodsLoading && !moodError && <p className="empty-note">Browse moods will appear here.</p>}
           </section>}
           {(type === 'all' || type === 'songs') && <section className="content-section">

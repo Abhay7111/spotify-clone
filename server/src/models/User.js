@@ -12,6 +12,8 @@ const userSchema = new mongoose.Schema({
   followers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   following: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   blockedArtists: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+  platformBlocked: { type: Boolean, default: false },
+  platformBlockedAt: Date,
   likedSongs: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Song' }],
   listeningHistory: [{ song: { type: mongoose.Schema.Types.ObjectId, ref: 'Song' }, playedAt: { type: Date, default: Date.now } }],
   devices: [{ deviceId: { type: String, required: true }, label: { type: String, default: 'Unknown device' }, lastActiveAt: { type: Date, default: Date.now } }],

@@ -12,11 +12,11 @@ router.get('/public', optionallyAuthenticate, async (req, res, next) => {
     if (query.length > 100) return res.status(400).json({ error: 'Playlist search must be 100 characters or fewer.' });
     const filter = { isPublic: true };
     if (query) filter.name = { $regex: escapeRegex(query), $options: 'i' };
-    const playlists = await Playlist.find(filter).sort({ updatedAt: -1 }).limit(50).populate('owner', 'username artistName role').populate({ path: 'songs', populate: { path: 'artist', select: 'username artistName profileImage' } });
+    const playlists = await Playlist.find(filter).sort({ updatedAt: -1 }).limit(50).populate('owner', 'username artistName role platformBlocked').populate({ path: 'songs', populate: { path: 'artist', select: 'username artistName profileImage platformBlocked' } });
     const blocked = req.user?.blockedArtists || [];
-    res.json({ playlists: playlists.map((playlist) => {
+    res.json({ playlists: playlists.filter((playlist) => !playlist.owner?.platformBlocked).map((playlist) => {
       const item = playlist.toObject();
-      item.songs = item.songs.filter((song) => !blocked.some((artistId) => artistId.equals(song.artist?._id)));
+      item.songs = item.songs.filter((song) => !song.artist?.platformBlocked && !blocked.some((artistId) => artistId.equals(song.artist?._id)));
       return item;
     }) });
   } catch (error) { next(error); }
@@ -24,11 +24,11 @@ router.get('/public', optionallyAuthenticate, async (req, res, next) => {
 
 router.get('/:id', optionallyAuthenticate, async (req, res, next) => {
   try {
-    const playlist = await Playlist.findById(req.params.id).populate('owner', 'username artistName role').populate({ path: 'songs', populate: { path: 'artist', select: 'username artistName profileImage' } });
-    if (!playlist || (!playlist.isPublic && !playlist.owner._id.equals(req.user?._id))) return res.status(404).json({ error: 'Playlist not found.' });
+    const playlist = await Playlist.findById(req.params.id).populate('owner', 'username artistName role platformBlocked').populate({ path: 'songs', populate: { path: 'artist', select: 'username artistName profileImage platformBlocked' } });
+    if (!playlist || playlist.owner?.platformBlocked || (!playlist.isPublic && !playlist.owner?._id.equals(req.user?._id))) return res.status(404).json({ error: 'Playlist not found.' });
     const item = playlist.toObject();
     const blocked = req.user?.blockedArtists || [];
-    item.songs = item.songs.filter((song) => !blocked.some((artistId) => artistId.equals(song.artist?._id)));
+    item.songs = item.songs.filter((song) => !song.artist?.platformBlocked && !blocked.some((artistId) => artistId.equals(song.artist?._id)));
     res.json({ playlist: item });
   } catch (error) { next(error); }
 });
@@ -37,8 +37,12 @@ router.use(authenticate);
 
 router.get('/', async (req, res, next) => {
   try {
-    const playlists = await Playlist.find({ owner: req.user._id }).sort({ updatedAt: -1 }).populate({ path: 'songs', populate: { path: 'artist', select: 'username artistName profileImage' } });
-    res.json({ playlists });
+    const playlists = await Playlist.find({ owner: req.user._id }).sort({ updatedAt: -1 }).populate({ path: 'songs', populate: { path: 'artist', select: 'username artistName profileImage platformBlocked' } });
+    res.json({ playlists: playlists.map((playlist) => {
+      const item = playlist.toObject();
+      item.songs = item.songs.filter((song) => !song.artist?.platformBlocked);
+      return item;
+    }) });
   } catch (error) { next(error); }
 });
 
@@ -81,8 +85,9 @@ router.delete('/:id', async (req, res, next) => {
 
 router.post('/:id/songs', async (req, res, next) => {
   try {
-    const song = await Song.findOne({ _id: req.body.songId, published: true });
+    const song = await Song.findOne({ _id: req.body.songId, published: true }).populate('artist', 'platformBlocked');
     if (!song) return res.status(404).json({ error: 'Published song not found.' });
+    if (song.artist?.platformBlocked) return res.status(404).json({ error: 'Published song not found.' });
     const playlist = await Playlist.findOneAndUpdate({ _id: req.params.id, owner: req.user._id }, { $addToSet: { songs: song._id } }, { new: true }).populate('songs');
     if (!playlist) return res.status(404).json({ error: 'Playlist not found.' });
     res.json({ playlist });

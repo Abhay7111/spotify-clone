@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { io, type Socket } from 'socket.io-client';
-import { useApp, type Artist } from '../../app/AppContext';
+import { toTrack, useApp, type ApiSong, type Artist } from '../../app/AppContext';
 import { apiOrigin, apiRequest, assetUrl } from '../../services/api';
 
 type SharedSong = { id: string; href: string; isJam: boolean };
@@ -42,7 +42,7 @@ function mapMessage(message: ApiMessage, ownUserId?: string): ChatMessage {
 }
 
 export function ChatPage() {
-  const { user, token, serverTracks } = useApp();
+  const { user, token, serverTracks, playTrack } = useApp();
   const [contacts, setContacts] = useState<Artist[]>([]);
   const [active, setActive] = useState<Artist | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -146,6 +146,22 @@ export function ChatPage() {
     sendBody(body);
   };
 
+  const playSharedSong = async (songId: string) => {
+    const availableTrack = serverTracks.find((track) => track.id === songId);
+    if (availableTrack) {
+      playTrack(availableTrack);
+      setError('');
+      return;
+    }
+    try {
+      const { song } = await apiRequest<{ song: ApiSong }>(`/songs/${songId}`);
+      playTrack(toTrack(song));
+      setError('');
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'The shared song could not be loaded.');
+    }
+  };
+
   const songsToShare = serverTracks.filter((track) => {
     const search = songQuery.trim().toLowerCase();
     return !search || `${track.title} ${track.artist}`.toLowerCase().includes(search);
@@ -166,16 +182,21 @@ export function ChatPage() {
           <div className="conversation-head">
             {active.image ? <img src={active.image} alt="" /> : <span className="avatar"><i className="ri-user-line" /></span>}
             <div><strong>{active.name}</strong><span>{active.handle}</span></div>
-            {latestSharedSong && <Link className="chat-listen-button" to={latestSharedSong.href}><i className={latestSharedSong.isJam ? 'ri-group-line' : 'ri-play-fill'} />{latestSharedSong.isJam ? 'Join listening' : `Play ${selectedSong?.title || 'shared song'}`}</Link>}
+            {latestSharedSong && (latestSharedSong.isJam
+              ? <Link className="chat-listen-button" to={latestSharedSong.href}><i className="ri-group-line" />Join listening</Link>
+              : <button className="chat-listen-button" type="button" onClick={() => playSharedSong(latestSharedSong.id)}><i className="ri-play-fill" />{`Play ${selectedSong?.title || 'shared song'}`}</button>)}
             <span className="chat-private"><i className="ri-lock-line" /> PRIVATE</span>
           </div>
           {error && <p className="form-error chat-error"><i className="ri-error-warning-line" /> {error}</p>}
           <div className="conversation-body" aria-live="polite">
             {messages.length ? messages.map((message, index) => {
-              const sharedTrack = message.sharedSong && serverTracks.find((track) => track.id === message.sharedSong?.id);
+              const sharedSong = message.sharedSong;
+              const sharedTrack = sharedSong && serverTracks.find((track) => track.id === sharedSong.id);
               return <div key={`${message.time}-${index}`} className={`message-row ${message.from === 'me' ? 'outgoing' : ''}`}>
                 {message.from !== 'me' && active.image && <img src={active.image} alt="" />}
-                <div>{message.sharedSong ? <Link className="shared-song-message" to={message.sharedSong.href}><i className={message.sharedSong.isJam ? 'ri-group-line' : 'ri-music-2-line'} /><span><strong>{sharedTrack?.title || 'Shared song'}</strong><small>{message.sharedSong.isJam ? 'Open listening party' : 'Tap to play'}</small></span><i className="ri-arrow-right-line" /></Link> : <p>{message.text}</p>}<small>{message.time}</small></div>
+                <div>{sharedSong ? (sharedSong.isJam
+                  ? <Link className="shared-song-message" to={sharedSong.href}><i className="ri-group-line" /><span><strong>{sharedTrack?.title || 'Shared song'}</strong><small>Open listening party</small></span><i className="ri-arrow-right-line" /></Link>
+                  : <button className="shared-song-message" type="button" onClick={() => playSharedSong(sharedSong.id)}><i className="ri-play-fill" /><span><strong>{sharedTrack?.title || 'Shared song'}</strong><small>Play song</small></span><i className="ri-arrow-right-line" /></button>) : <p>{message.text}</p>}<small>{message.time}</small></div>
               </div>;
             }) : <p className="empty-note">No messages here yet. Start the conversation.</p>}
             <div ref={messageEndRef} />
@@ -183,11 +204,11 @@ export function ChatPage() {
           {songPickerOpen && <div className="chat-song-picker">
             <div className="chat-song-picker-heading"><strong>Share a song</strong><button className="icon-button" type="button" aria-label="Close song picker" onClick={() => setSongPickerOpen(false)}><i className="ri-close-line" /></button></div>
             <input aria-label="Search songs to share" value={songQuery} onChange={(event) => setSongQuery(event.target.value)} placeholder="Find a song..." />
-            {songsToShare.length ? songsToShare.map((track) => <button className="chat-song-option" type="button" key={track.id} onClick={() => sendBody(`/song ${track.id}`)}>{track.cover ? <img src={track.cover} alt="" /> : <i className="ri-music-2-line" />}<span><strong>{track.title}</strong><small>{track.artist}</small></span><i className="ri-send-plane-line" /></button>) : <p className="empty-note">No songs found to share.</p>}
+            {songsToShare.length ? songsToShare.map((track) => <div className="chat-song-option" key={track.id}>{track.cover ? <img src={track.cover} alt="" /> : <span className="chat-song-placeholder"><i className="ri-music-2-line" /></span>}<button className="chat-song-details" type="button" onClick={() => sendBody(`/song ${track.id}`)}><strong>{track.title}</strong><small>{track.artist}</small></button><button className="chat-song-play" type="button" aria-label={`Play ${track.title}`} title={`Play ${track.title}`} onClick={() => playTrack(track)}><i className="ri-play-fill" /></button><button className="chat-song-send" type="button" aria-label={`Send ${track.title}`} title={`Send ${track.title}`} onClick={() => sendBody(`/song ${track.id}`)}><i className="ri-send-plane-line" /></button></div>) : <p className="empty-note">No songs found to share.</p>}
           </div>}
           <form className="chat-compose" onSubmit={send}>
             <input aria-label="Message" value={draft} onChange={(event) => { setDraft(event.target.value); if (/^\/song\b/i.test(event.target.value.trim())) setSongPickerOpen(true); }} placeholder={`Say something kind to ${active.name}...`} />
-            <button type="button" className={`chat-share-song ${songPickerOpen ? 'active' : ''}`} aria-label="Share a song with /song" title="Share a song (/song)" onClick={() => { setSongPickerOpen((open) => !open); setSongQuery(''); }}><i className="ri-music-2-line" /><span>/song</span></button>
+            <button type="button" className={`chat-share-song ${songPickerOpen ? 'active' : ''}`} aria-label="Share a song" title="Share a song" onClick={() => { setSongPickerOpen((open) => !open); setSongQuery(''); }}><i className="ri-music-2-line" /><span>Share song</span></button>
             <button type="submit" aria-label="Send message" disabled={!token}><i className="ri-arrow-up-line" /></button>
           </form>
         </> : <div className="chat-empty"><i className="ri-chat-3-line" /><p>{token ? 'Choose someone to start a conversation.' : 'Sign in to message listeners and artists.'}</p></div>}

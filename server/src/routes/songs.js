@@ -46,7 +46,8 @@ router.get('/', optionallyAuthenticate, async (req, res, next) => {
     const q = String(req.query.q || '').trim().slice(0, 100);
     const filter = { published: true };
     if (q) filter.$or = [{ title: new RegExp(escapeRegex(q), 'i') }, { artistName: new RegExp(escapeRegex(q), 'i') }];
-    const blocked = req.user?.blockedArtists || [];
+    const platformBlocked = await User.find({ role: 'artist', platformBlocked: true }).distinct('_id');
+    const blocked = [...platformBlocked, ...(req.user?.blockedArtists || [])];
     if (blocked.length) filter.artist = { $nin: blocked };
     const songs = await Song.find(filter).sort({ createdAt: -1 }).limit(50).populate('artist', 'username artistName profileImage');
     res.json({ songs });
@@ -55,16 +56,16 @@ router.get('/', optionallyAuthenticate, async (req, res, next) => {
 
 router.get('/:id', async (req, res, next) => {
   try {
-    const song = await Song.findOne({ _id: req.params.id, published: true }).populate('artist', 'username artistName profileImage').populate('comments.author', 'username profileImage role');
-    if (!song) return res.status(404).json({ error: 'Song not found.' });
+    const song = await Song.findOne({ _id: req.params.id, published: true }).populate('artist', 'username artistName profileImage platformBlocked').populate('comments.author', 'username profileImage role');
+    if (!song || song.artist?.platformBlocked) return res.status(404).json({ error: 'Song not found.' });
     res.json({ song });
   } catch (error) { next(error); }
 });
 
 router.post('/:id/play', authenticate, async (req, res, next) => {
   try {
-    const song = await Song.findOne({ _id: req.params.id, published: true });
-    if (!song) return res.status(404).json({ error: 'Song not found.' });
+    const song = await Song.findOne({ _id: req.params.id, published: true }).populate('artist', 'platformBlocked');
+    if (!song || song.artist?.platformBlocked) return res.status(404).json({ error: 'Song not found.' });
     req.user.listeningHistory = [{ song: song._id, playedAt: new Date() }, ...req.user.listeningHistory.filter((item) => !item.song.equals(song._id))].slice(0, 100);
     await req.user.save();
     res.json({ recorded: true });
@@ -140,6 +141,7 @@ router.patch('/:id', authenticate, async (req, res, next) => {
   try {
     const song = await Song.findById(req.params.id);
     if (!song) return res.status(404).json({ error: 'Song not found.' });
+    if (req.user.role === 'artist' && req.user.platformBlocked) return res.status(403).json({ error: 'This artist account is blocked from publishing and managing music.' });
     if (req.user.role !== 'admin' && !song.artist.equals(req.user._id)) return res.status(403).json({ error: 'You can only edit your own songs.' });
     if (req.body.title !== undefined) {
       const title = String(req.body.title).trim();
@@ -160,6 +162,7 @@ router.delete('/:id', authenticate, async (req, res, next) => {
   try {
     const song = await Song.findById(req.params.id);
     if (!song) return res.status(404).json({ error: 'Song not found.' });
+    if (req.user.role === 'artist' && req.user.platformBlocked) return res.status(403).json({ error: 'This artist account is blocked from publishing and managing music.' });
     if (req.user.role !== 'admin' && !song.artist.equals(req.user._id)) return res.status(403).json({ error: 'You can only delete your own songs.' });
     await song.deleteOne();
     res.json({ message: 'Song removed.' });
@@ -168,8 +171,8 @@ router.delete('/:id', authenticate, async (req, res, next) => {
 
 router.post('/:id/like', authenticate, async (req, res, next) => {
   try {
-    const song = await Song.findById(req.params.id);
-    if (!song) return res.status(404).json({ error: 'Song not found.' });
+    const song = await Song.findOne({ _id: req.params.id, published: true }).populate('artist', 'platformBlocked');
+    if (!song || song.artist?.platformBlocked) return res.status(404).json({ error: 'Song not found.' });
     const liked = song.likes.some((id) => id.equals(req.user._id));
     if (liked) { song.likes.pull(req.user._id); req.user.likedSongs.pull(song._id); }
     else { song.likes.addToSet(req.user._id); req.user.likedSongs.addToSet(song._id); }
@@ -180,8 +183,8 @@ router.post('/:id/like', authenticate, async (req, res, next) => {
 
 router.post('/:id/save', authenticate, async (req, res, next) => {
   try {
-    const song = await Song.findById(req.params.id);
-    if (!song) return res.status(404).json({ error: 'Song not found.' });
+    const song = await Song.findOne({ _id: req.params.id, published: true }).populate('artist', 'platformBlocked');
+    if (!song || song.artist?.platformBlocked) return res.status(404).json({ error: 'Song not found.' });
     const saved = song.savedBy.some((id) => id.equals(req.user._id));
     if (saved) song.savedBy.pull(req.user._id); else song.savedBy.addToSet(req.user._id);
     await song.save();
@@ -193,8 +196,8 @@ router.post('/:id/comments', authenticate, async (req, res, next) => {
   try {
     const body = String(req.body.body || '').trim();
     if (!body || body.length > 1000) return res.status(400).json({ error: 'Comment must be between 1 and 1000 characters.' });
-    const song = await Song.findById(req.params.id);
-    if (!song) return res.status(404).json({ error: 'Song not found.' });
+    const song = await Song.findOne({ _id: req.params.id, published: true }).populate('artist', 'platformBlocked');
+    if (!song || song.artist?.platformBlocked) return res.status(404).json({ error: 'Song not found.' });
     song.comments.push({ author: req.user._id, body });
     await song.save();
     await song.populate('comments.author', 'username profileImage role');
@@ -204,8 +207,8 @@ router.post('/:id/comments', authenticate, async (req, res, next) => {
 
 router.get('/me/liked', authenticate, async (req, res, next) => {
   try {
-    const songs = await Song.find({ _id: { $in: req.user.likedSongs } }).populate('artist', 'username artistName profileImage');
-    res.json({ songs });
+    const songs = await Song.find({ _id: { $in: req.user.likedSongs }, published: true }).populate('artist', 'username artistName profileImage platformBlocked');
+    res.json({ songs: songs.filter((song) => !song.artist?.platformBlocked) });
   } catch (error) { next(error); }
 });
 

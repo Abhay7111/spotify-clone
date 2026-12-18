@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { apiRequest, assetUrl, getDeviceId } from '../services/api';
 import { formatDuration } from '../services/audioMetadata';
 
@@ -52,7 +52,7 @@ type AppContextValue = {
   removeFollow: (id: string) => void;
   history: Track[];
   notificationCount: number;
-  setNotificationCount: (count: number) => void;
+  setNotificationCount: Dispatch<SetStateAction<number>>;
   uploadedTracks: Track[];
   addUpload: (track: Track) => void;
   updateUpload: (trackId: string, title: string) => void;

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import User from '../models/User.js';
 import Song from '../models/Song.js';
 import Notification from '../models/Notification.js';
+import ArtistReport from '../models/ArtistReport.js';
 import { authenticate, optionallyAuthenticate, requireRole } from '../middleware/auth.js';
 
 const router = Router();
@@ -43,7 +44,7 @@ router.get('/artists', optionallyAuthenticate, async (req, res, next) => {
     const query = term ? { $or: [{ artistName: new RegExp(term, 'i') }, { username: new RegExp(term, 'i') }] } : {};
     const blocked = req.user?.blockedArtists || [];
     const users = await User.aggregate([
-      { $match: { ...query, role: 'artist', _id: { $nin: blocked } } },
+      { $match: { ...query, role: 'artist', platformBlocked: { $ne: true }, _id: { $nin: blocked } } },
       { $sort: { createdAt: -1 } },
       { $limit: 50 },
       { $project: {
@@ -61,16 +62,37 @@ router.get('/artists', optionallyAuthenticate, async (req, res, next) => {
 
 router.get('/artists/:id', async (req, res, next) => {
   try {
-    const artist = await User.findOne({ _id: req.params.id, role: 'artist' }).select('username artistName profileImage bio followers');
+    const artist = await User.findOne({ _id: req.params.id, role: 'artist', platformBlocked: { $ne: true } }).select('username artistName profileImage bio followers');
     if (!artist) return res.status(404).json({ error: 'Artist not found.' });
     const posts = await Song.find({ artist: artist.id, published: true }).sort({ createdAt: -1 }).populate('comments.author', 'username profileImage role');
     res.json({ artist: { ...artist.toObject(), postCount: posts.length }, posts });
   } catch (error) { next(error); }
 });
 
+router.post('/artists/:id/reports', authenticate, async (req, res, next) => {
+  try {
+    const artist = await User.findOne({ _id: req.params.id, role: 'artist', platformBlocked: { $ne: true } }).select('_id');
+    if (!artist) return res.status(404).json({ error: 'Artist not found.' });
+    if (artist._id.equals(req.user._id)) return res.status(400).json({ error: 'You cannot report your own artist profile.' });
+
+    const category = String(req.body.category || '').trim();
+    const details = String(req.body.details || '').trim();
+    const categories = ['Spam or misleading', 'Harassment or hate', 'Impersonation', 'Copyright or ownership', 'Inappropriate content', 'Other'];
+    if (!categories.includes(category) || !details || details.length > 1000) {
+      return res.status(400).json({ error: 'Choose a report reason and provide details of up to 1000 characters.' });
+    }
+
+    const existingReport = await ArtistReport.exists({ artist: artist._id, reporter: req.user._id, status: 'open' });
+    if (existingReport) return res.status(409).json({ error: 'You already have an open report for this artist.' });
+
+    const report = await ArtistReport.create({ artist: artist._id, reporter: req.user._id, category, details });
+    res.status(201).json({ report });
+  } catch (error) { next(error); }
+});
+
 router.post('/artists/:id/follow', authenticate, async (req, res, next) => {
   try {
-    const artist = await User.findOne({ _id: req.params.id, role: 'artist' });
+    const artist = await User.findOne({ _id: req.params.id, role: 'artist', platformBlocked: { $ne: true } });
     if (!artist) return res.status(404).json({ error: 'Artist not found.' });
     if (artist.id === req.user.id) return res.status(400).json({ error: 'You cannot follow your own artist account.' });
     const following = req.user.following.some((id) => id.equals(artist._id));
@@ -88,7 +110,7 @@ router.post('/artists/:id/follow', authenticate, async (req, res, next) => {
 
 router.post('/artists/:id/block', authenticate, async (req, res, next) => {
   try {
-    const artist = await User.findOne({ _id: req.params.id, role: 'artist' });
+    const artist = await User.findOne({ _id: req.params.id, role: 'artist', platformBlocked: { $ne: true } });
     if (!artist) return res.status(404).json({ error: 'Artist not found.' });
     const blocked = req.user.blockedArtists.some((id) => id.equals(artist._id));
     if (blocked) {
@@ -106,9 +128,9 @@ router.post('/artists/:id/block', authenticate, async (req, res, next) => {
 
 router.get('/history', authenticate, async (req, res, next) => {
   try {
-    const songs = await Song.find({ _id: { $in: req.user.listeningHistory.map((entry) => entry.song) } }).populate('artist', 'artistName username profileImage');
+    const songs = await Song.find({ _id: { $in: req.user.listeningHistory.map((entry) => entry.song) } }).populate('artist', 'artistName username profileImage platformBlocked');
     const byId = new Map(songs.map((song) => [song.id, song]));
-    res.json({ history: req.user.listeningHistory.map((entry) => ({ song: byId.get(entry.song.toString()), playedAt: entry.playedAt })).filter((entry) => entry.song) });
+    res.json({ history: req.user.listeningHistory.map((entry) => ({ song: byId.get(entry.song.toString()), playedAt: entry.playedAt })).filter((entry) => entry.song && !entry.song.artist?.platformBlocked) });
   } catch (error) { next(error); }
 });
 

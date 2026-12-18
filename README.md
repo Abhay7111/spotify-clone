@@ -10,7 +10,7 @@ The interface takes inspiration from modern music-streaming layouts without usin
 - Search by track title or artist; follow/unfollow and block artists; artist pages; music playback, seek, skip, repeat, sleep timer, saved volume, and a floating/restore player. Keyboard shortcuts: Space toggles playback and the left/right arrows seek five seconds.
 - Shareable song links with best-effort autoplay, plus optional synchronized listening parties with host-controlled playback and seek.
 - Song uploads with audio, title, artist, duration, and optional cover art. MP3 ID3v2 title, artist, and embedded cover tags are prefilled when available; duration is read from the audio file when supported.
-- Profiles, listening history, likes, saved songs, playlists, comments, admin content review and CRUD, artist approvals, announcements, notification inbox, and direct messages.
+- Profiles, listening history, likes, saved songs, playlists, comments, artist reports and moderation, admin content review and CRUD, artist approvals, announcements, notification inbox, and direct messages.
 - System/light/dark appearance, feed preferences, account/device settings, and sign out.
 
 Artist profiles, songs, search results, admin records, notifications, and chat contacts are loaded from the API and MongoDB; there are no bundled sample artists or songs. The catalog stays empty and reports an API error until the backend is available and the database contains records. Theme and feed preferences stay in browser storage. Guest likes, follows, and playlists are local until the user signs in; signed-in account data is stored by the API.
@@ -107,7 +107,7 @@ Keep `.env` private. `example.env` contains placeholders only.
 | `/` | Home, database-backed songs and artists, and recent listening |
 | `/search` | Search songs and artists; query parameters `q` and `type` are supported |
 | `/library` | Liked songs and listening history |
-| `/artist/:artistId` | Artist profile, releases, posts, likes, and comments |
+| `/artist/:artistId` | Artist profile, releases, posts, likes, comments, sharing, and reporting |
 | `/upload` | Audio and optional cover upload |
 | `/artist-signup` | Create an account and submit an artist application |
 | `/signup`, `/login` | Listener account creation and sign-in |
@@ -117,7 +117,7 @@ Keep `.env` private. `example.env` contains placeholders only.
 | `/settings` | Theme, feed, account, devices, and sign-out controls |
 | `/notifications` | Notification inbox |
 | `/chat` | Direct messages |
-| `/admin` | Admin overview, song CRUD, artist review, and announcements (admin role required by the API) |
+| `/admin` | Admin overview, song CRUD, artist review and moderation, and announcements (admin role required by the API) |
 
 ## REST API
 
@@ -147,6 +147,7 @@ Device limits are 2 for listeners, 4 for approved artists, and 2 for admins. Sig
 | `POST` | `/api/users/artist/apply` | Signed in | Apply for artist approval |
 | `GET` | `/api/users/artists?q=...` | Public | Search approved artists |
 | `GET` | `/api/users/artists/:id` | Public | Artist profile and published songs |
+| `POST` | `/api/users/artists/:id/reports` | Signed in | Report an artist (`category`, `details`, max 1000 characters) |
 | `POST` | `/api/users/artists/:id/follow` | Signed in | Toggle follow/unfollow |
 | `POST` | `/api/users/artists/:id/block` | Signed in | Toggle block/unblock and remove follow |
 | `GET` | `/api/users/following` | Signed in | List followed artists |
@@ -186,10 +187,13 @@ Every `/api/admin/*` route requires the admin role:
 
 - `GET /api/admin/overview` — counts for songs, artists, listeners, and pending approvals.
 - `GET /api/admin/songs` — all songs with artist details.
+- `GET /api/admin/artist-reports` — recent artist reports and globally blocked artists.
+- `POST /api/admin/artists/:id/block` and `POST /api/admin/artists/:id/unblock` — globally hide or restore an artist and their releases.
+- `PATCH /api/admin/artist-reports/:id` with `{ "status": "resolved" }` — mark a report reviewed.
 - `GET /api/admin/users?role=listener|artist|admin` — user list.
 - `POST /api/admin/notifications` — create an announcement. `audience` is `user`, `artist`, `all-users`, or `all-artists`; specific notifications also require `recipientId`, and all require `title` and `body`.
 
-Admins can also upload, edit, and delete songs via the song routes and review artist applications via the artist-review routes.
+Admins can also upload, edit, and delete songs via the song routes and review artist applications via the artist-review routes. Global artist blocks hide artist profiles and songs from community discovery and prevent blocked artists from publishing; personal listener blocks remain separate.
 
 ### Chat
 

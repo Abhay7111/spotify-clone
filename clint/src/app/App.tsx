@@ -7,6 +7,8 @@ import { HomePage } from '../features/home/HomePage';
 import { SearchPage } from '../features/search/SearchPage';
 import { LibraryPage } from '../features/library/LibraryPage';
 import { PlaylistPage } from '../features/library/PlaylistPage';
+import { CollectionPage } from '../features/library/CollectionPage';
+import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
 import { AboutPage } from '../features/home/AboutPage';
 import { ArtistPage } from '../features/artist/ArtistPage';
 import { UploadPage } from '../features/upload/UploadPage';
@@ -468,6 +470,8 @@ export function App() {
         <Route path="/" element={<HomePage />} />
         <Route path="/search" element={<SearchPage />} />
         <Route path="/library" element={<LibraryPage />} />
+        <Route path="/liked-songs" element={<CollectionPage type="liked" />} />
+        <Route path="/history" element={<CollectionPage type="history" />} />
         <Route path="/playlists/:playlistId" element={<PlaylistPage />} />
         <Route path="/about" element={<AboutPage />} />
         <Route path="/artist/:artistId" element={<ArtistPage />} />
@@ -534,6 +538,7 @@ export function App() {
             <button className="icon-button share-track-button" aria-label="Share song" title="Share song link" onClick={shareCurrentTrack}><i className="ri-share-line" /></button>
             <button className={`icon-button jam-track-button ${listeningSession?.role === 'host' ? 'is-active' : ''}`} aria-label={listeningSession?.role === 'host' ? 'Share listening party invite' : 'Start synchronized listening party'} title={listeningSession?.role === 'host' ? 'Share listening party invite' : 'Start synchronized listening party'} onClick={startListeningParty}><i className="ri-group-line" /></button>
             <button className={`icon-button like-button ${savedTrackIds.includes(currentTrack.id) ? 'is-active' : ''}`} aria-label={savedTrackIds.includes(currentTrack.id) ? 'Remove song from liked songs' : 'Add song to liked songs'} title={savedTrackIds.includes(currentTrack.id) ? 'Liked' : 'Like song'} aria-pressed={savedTrackIds.includes(currentTrack.id)} onClick={() => toggleSaved(currentTrack.id)}><i className={savedTrackIds.includes(currentTrack.id) ? 'ri-heart-fill' : 'ri-heart-line'} /></button>
+            <AddToPlaylistButton track={currentTrack} compact />
           </div>
           <div className="player-center" title="Keyboard shortcuts: Space to play or pause; left/right arrows to seek 5 seconds">
             <div className="player-actions">

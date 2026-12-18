@@ -44,6 +44,7 @@ export async function optionallyAuthenticate(req, res, next) {
 export function requireRole(...roles) {
   return (req, res, next) => {
     if (!req.user || !roles.includes(req.user.role)) return res.status(403).json({ error: 'You do not have permission to perform this action.' });
+    if (req.user.role === 'artist' && req.user.platformBlocked) return res.status(403).json({ error: 'This artist account is blocked from publishing and managing music.' });
     next();
   };
 }

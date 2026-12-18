@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState, type MouseEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../../app/AppContext';
 import { apiRequest } from '../../services/api';
 
@@ -7,6 +7,7 @@ type NotificationItem = { id: string; icon: string; title: string; detail: strin
 
 export function NotificationsPage() {
   const { token, setNotificationCount } = useApp();
+  const navigate = useNavigate();
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [error, setError] = useState('');
 
@@ -46,6 +47,27 @@ export function NotificationsPage() {
     }
   };
 
+  const markRead = async (item: NotificationItem) => {
+    if (!item.unread) return true;
+    if (!token) return false;
+    setError('');
+    try {
+      await apiRequest(`/users/notifications/${item.id}/read`, { method: 'PATCH' }, token);
+      setItems((previous) => previous.map((entry) => entry.id === item.id ? { ...entry, unread: false } : entry));
+      setNotificationCount((count) => Math.max(0, count - 1));
+      return true;
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Notification could not be marked as read.');
+      return false;
+    }
+  };
+
+  const openNotification = async (event: MouseEvent<HTMLAnchorElement>, item: NotificationItem, destination: string) => {
+    if (!item.unread) return;
+    event.preventDefault();
+    if (await markRead(item)) navigate(destination);
+  };
+
   const summary = !token ? 'Sign in to see notifications from your community.' : items.length ? 'You’re all caught up.' : 'No notifications yet.';
 
   return (
@@ -60,9 +82,15 @@ export function NotificationsPage() {
         {items.map((item) => {
           const content = <><span className={`notification-icon ${item.tone}`}><i className={item.icon} /></span><div className="notification-copy"><strong>{item.title}</strong><p>{item.detail}</p><small>{item.time}</small></div>{item.unread && <span className="unread-indicator">NEW</span>}{item.targetType && <i className="ri-arrow-right-line notification-open-icon" aria-hidden="true" />}</>;
           const className = `notification-item ${item.unread ? 'unread' : ''} ${item.targetType ? 'has-target' : ''}`;
-          if (item.targetType === 'song' && item.targetId) return <Link className={className} key={item.id} to={`/?song=${encodeURIComponent(item.targetId)}`}>{content}</Link>;
-          if (item.targetType === 'playlist' && item.targetId) return <Link className={className} key={item.id} to={`/playlists/${encodeURIComponent(item.targetId)}`}>{content}</Link>;
-          return <article className={className} key={item.id}>{content}</article>;
+          if (item.targetType === 'song' && item.targetId) {
+            const destination = `/?song=${encodeURIComponent(item.targetId)}`;
+            return <Link className={className} key={item.id} to={destination} onClick={(event) => { void openNotification(event, item, destination); }}>{content}</Link>;
+          }
+          if (item.targetType === 'playlist' && item.targetId) {
+            const destination = `/playlists/${encodeURIComponent(item.targetId)}`;
+            return <Link className={className} key={item.id} to={destination} onClick={(event) => { void openNotification(event, item, destination); }}>{content}</Link>;
+          }
+          return <article className={className} key={item.id}>{content}{item.unread && <button className="notification-mark-read" type="button" onClick={() => { void markRead(item); }}>Mark as read</button>}</article>;
         })}
       </div>
       <div className="notification-end">

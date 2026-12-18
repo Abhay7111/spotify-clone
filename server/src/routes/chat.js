@@ -8,7 +8,7 @@ router.use(authenticate);
 
 router.get('/contacts', async (req, res, next) => {
   try {
-    const contacts = await User.find({ _id: { $ne: req.user._id }, role: { $in: ['artist', 'listener'] } }).select('username artistName profileImage role').limit(100);
+    const contacts = await User.find({ _id: { $ne: req.user._id }, role: { $in: ['artist', 'listener'] }, platformBlocked: { $ne: true } }).select('username artistName profileImage role').limit(100);
     res.json({ contacts });
   } catch (error) { next(error); }
 });
