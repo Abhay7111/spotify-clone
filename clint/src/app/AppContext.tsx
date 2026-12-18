@@ -11,6 +11,7 @@ export type Track = {
   cover: string;
   duration: string;
   audioUrl: string;
+  tags?: string[];
 };
 
 export type Artist = {
@@ -55,7 +56,7 @@ type AppContextValue = {
   setNotificationCount: Dispatch<SetStateAction<number>>;
   uploadedTracks: Track[];
   addUpload: (track: Track) => void;
-  updateUpload: (trackId: string, title: string) => void;
+  updateUpload: (track: Track) => void;
   removeUpload: (trackId: string) => void;
   playlists: Playlist[];
   publicPlaylists: Playlist[];
@@ -82,7 +83,7 @@ const stored = <T,>(key: string, fallback: T): T => {
     return fallback;
   }
 };
-export type ApiSong = { _id: string; title: string; artistName: string; audioUrl: string; posterUrl: string; duration: number; createdByAdmin?: boolean; artist: { _id: string } | string };
+export type ApiSong = { _id: string; title: string; artistName: string; audioUrl: string; posterUrl: string; duration: number; tags?: string[]; createdByAdmin?: boolean; artist: { _id: string } | string };
 export type ApiArtist = { _id: string; username: string; artistName?: string; profileImage?: string; followers?: string[]; followerCount?: number; postCount: number; bio?: string };
 export type ApiPlaylist = { _id: string; name: string; isPublic: boolean; songs: ApiSong[]; owner?: { username: string; artistName?: string } | string };
 export const toTrack = (song: ApiSong): Track => ({
@@ -94,6 +95,7 @@ export const toTrack = (song: ApiSong): Track => ({
   cover: song.posterUrl ? assetUrl(song.posterUrl) : '',
   duration: song.duration > 0 ? formatDuration(song.duration) : '—:—',
   audioUrl: assetUrl(song.audioUrl),
+  tags: song.tags ?? [],
 });
 export const toArtist = (artist: ApiArtist): Artist => ({
   id: artist._id,
@@ -275,9 +277,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setUploadedTracks((previous) => [track, ...previous.filter((item) => item.id !== track.id)]);
       setServerTracks((previous) => [track, ...previous.filter((item) => item.id !== track.id)]);
     },
-    updateUpload: (trackId, title) => {
-      setUploadedTracks((previous) => previous.map((track) => track.id === trackId ? { ...track, title } : track));
-      setServerTracks((previous) => previous.map((track) => track.id === trackId ? { ...track, title } : track));
+    updateUpload: (updatedTrack) => {
+      setUploadedTracks((previous) => previous.map((track) => track.id === updatedTrack.id ? updatedTrack : track));
+      setServerTracks((previous) => previous.map((track) => track.id === updatedTrack.id ? updatedTrack : track));
+      setCurrentTrack((track) => track?.id === updatedTrack.id ? updatedTrack : track);
+      setCurrentQueue((queue) => queue.map((track) => track.id === updatedTrack.id ? updatedTrack : track));
+      setHistory((previous) => previous.map((track) => track.id === updatedTrack.id ? updatedTrack : track));
     },
     removeUpload: (trackId) => {
       setUploadedTracks((previous) => previous.filter((track) => track.id !== trackId));

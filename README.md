@@ -9,7 +9,7 @@ The interface takes inspiration from modern music-streaming layouts without usin
 - Email or username login, account creation, artist applications, password reset by emailed, expiring token, and device-session limits.
 - Search by track title or artist; follow/unfollow and block artists; artist pages; music playback, seek, skip, repeat, sleep timer, saved volume, and a floating/restore player. Keyboard shortcuts: Space toggles playback and the left/right arrows seek five seconds.
 - Shareable song links with best-effort autoplay, plus optional synchronized listening parties with host-controlled playback and seek.
-- Song uploads with audio, title, artist, up to 10 searchable tags, duration, and optional cover art. MP3 ID3v2 title, artist, and embedded cover tags are prefilled when available; duration is read from the audio file when supported.
+- Song uploads with audio, title, artist, up to 10 searchable tags, duration, and optional cover art. Artists and admins can edit release details and replace audio from the upload form; play/pause controls are available beside each release. MP3 ID3v2 title, artist, and embedded cover tags are prefilled when available; duration is read from the audio file when supported.
 - Profiles, listening history, likes, saved songs, playlists, comments, artist reports and moderation, admin content review and CRUD, artist approvals, announcements, notification inbox, and direct messages.
 - System/light/dark appearance, role-based community background colors, feed preferences, account/device settings, and sign out.
 
@@ -172,7 +172,7 @@ Artist applications remain pending until an administrator approves or rejects th
 | `GET` | `/api/songs/:id` | Public | Song, comments, tags, and artist |
 | `POST` | `/api/songs/:id/play` | Signed in | Add song to listening history |
 | `POST` | `/api/songs` | Approved artist or admin | Upload `audio` (up to 26 MB), `title`, `artistName`, `duration` in seconds, optional `poster` |
-| `PATCH` | `/api/songs/:id` | Owner or admin | Edit track details or publication state |
+| `PATCH` | `/api/songs/:id` | Owner or admin | Edit track details or publication state; multipart requests may replace audio and poster |
 | `DELETE` | `/api/songs/:id` | Owner or admin | Delete a track |
 | `POST` | `/api/songs/:id/like` | Signed in | Toggle like |
 | `POST` | `/api/songs/:id/save` | Signed in | Toggle save to library |

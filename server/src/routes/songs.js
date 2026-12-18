@@ -158,32 +158,82 @@ router.post('/', authenticate, requireRole('artist', 'admin'), requireImageKit, 
   res.status(201).json({ song });
 });
 
-router.patch('/:id', authenticate, async (req, res, next) => {
+router.patch('/:id', authenticate, mediaUpload.fields([{ name: 'audio', maxCount: 1 }, { name: 'poster', maxCount: 1 }]), async (req, res, next) => {
+  const temporaryFiles = Object.values(req.files || {}).flat();
+  const uploadedFileIds = [];
+  let song;
+  let requestError;
   try {
-    const song = await Song.findById(req.params.id);
-    if (!song) return res.status(404).json({ error: 'Song not found.' });
-    if (req.user.role === 'artist' && req.user.platformBlocked) return res.status(403).json({ error: 'This artist account is blocked from publishing and managing music.' });
-    if (req.user.role !== 'admin' && !song.artist.equals(req.user._id)) return res.status(403).json({ error: 'You can only edit your own songs.' });
+    song = await Song.findById(req.params.id);
+    if (!song) throw Object.assign(new Error('Song not found.'), { status: 404 });
+    if (req.user.role === 'artist' && req.user.platformBlocked) throw Object.assign(new Error('This artist account is blocked from publishing and managing music.'), { status: 403 });
+    if (req.user.role !== 'admin' && !song.artist.equals(req.user._id)) throw Object.assign(new Error('You can only edit your own songs.'), { status: 403 });
+
+    const audio = req.files?.audio?.[0];
+    const poster = req.files?.poster?.[0];
+    if (audio?.size > maxAudioBytes) throw Object.assign(new Error('Audio files must be 26 MB or smaller.'), { status: 413 });
+    if ((audio || poster) && !imagekit) throw Object.assign(new Error('ImageKit is required to replace song media. Configure IMAGEKIT_PRIVATE_KEY and restart the API.'), { status: 503 });
+
     if (req.body.title !== undefined) {
       const title = String(req.body.title).trim();
-      if (!title || title.length > 120) return res.status(400).json({ error: 'Song title must be between 1 and 120 characters.' });
-      if (title.toLowerCase() !== song.title.toLowerCase() && await duplicateTitle(title, song._id)) return res.status(409).json({ error: 'A song with this title already exists.' });
+      if (!title || title.length > 120) throw Object.assign(new Error('Song title must be between 1 and 120 characters.'), { status: 400 });
+      if (title.toLowerCase() !== song.title.toLowerCase() && await duplicateTitle(title, song._id)) throw duplicateTitleError();
       song.title = title;
     }
-    if (req.body.tags !== undefined) {
-      try {
-        song.tags = parseTags(req.body.tags);
-      } catch (error) {
-        return res.status(error.status || 400).json({ error: error.message });
-      }
+    if (req.body.artistName !== undefined) {
+      const artistName = String(req.body.artistName).trim();
+      if (!artistName || artistName.length > 80) throw Object.assign(new Error('Artist name must be between 1 and 80 characters.'), { status: 400 });
+      song.artistName = artistName;
     }
-    for (const field of ['artistName', 'posterUrl', 'published']) if (req.body[field] !== undefined) song[field] = req.body[field];
+    if (req.body.tags !== undefined) song.tags = parseTags(req.body.tags);
+    for (const field of ['posterUrl', 'published']) if (req.body[field] !== undefined) song[field] = req.body[field];
+
+    if (audio) {
+      const uploadedAudio = await imagekit.files.upload({
+        file: createReadStream(audio.path),
+        fileName: audio.filename,
+        folder: '/sportify/audio',
+      });
+      if (uploadedAudio.fileId) uploadedFileIds.push(uploadedAudio.fileId);
+      song.audioUrl = uploadedAudio.url;
+    }
+    if (poster) {
+      const uploadedPoster = await imagekit.files.upload({
+        file: createReadStream(poster.path),
+        fileName: poster.filename,
+        folder: '/sportify/posters',
+      });
+      if (uploadedPoster.fileId) uploadedFileIds.push(uploadedPoster.fileId);
+      song.posterUrl = uploadedPoster.url;
+    }
+    if (req.body.duration !== undefined && req.body.duration !== '') {
+      const duration = Number(req.body.duration);
+      if (!Number.isFinite(duration) || duration < 0) throw Object.assign(new Error('Track duration must be a non-negative number of seconds.'), { status: 400 });
+      song.duration = Math.round(duration);
+    }
     await song.save();
-    res.json({ song });
   } catch (error) {
-    if (error.code === 11000 && error.keyPattern?.titleKey) return res.status(409).json({ error: 'A song with this title already exists.' });
-    next(error);
+    requestError = error.code === 11000 && error.keyPattern?.titleKey ? duplicateTitleError() : error;
   }
+
+  if (requestError) {
+    try {
+      await Promise.all(uploadedFileIds.map((fileId) => imagekit.files.delete(fileId)));
+    } catch (cleanupError) {
+      console.error('Unable to remove ImageKit files after a failed song update:', cleanupError.message);
+    }
+  }
+  try {
+    await Promise.all(temporaryFiles.map((file) => fs.unlink(file.path).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+    })));
+  } catch (cleanupError) {
+    console.error('Unable to remove temporary song update files:', cleanupError.message);
+    if (!requestError) requestError = cleanupError;
+  }
+
+  if (requestError) return next(requestError);
+  res.json({ song });
 });
 
 router.delete('/:id', authenticate, async (req, res, next) => {
